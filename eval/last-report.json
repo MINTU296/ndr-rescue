@@ -1,0 +1,194 @@
+{
+  "at": "2026-12-22T10:32:43.249Z",
+  "llm": "off (local rules only)",
+  "faults": {
+    "error5xx": 0.1,
+    "loseResponse": 0.3
+  },
+  "sets": {
+    "client pack": {
+      "total": 300,
+      "correct": 300,
+      "language_ok": 300,
+      "by": {
+        "close_politely": [
+          20,
+          20
+        ],
+        "lang:en": [
+          94,
+          94
+        ],
+        "lang:hinglish": [
+          88,
+          88
+        ],
+        "redirect": [
+          18,
+          18
+        ],
+        "opt_out": [
+          15,
+          15
+        ],
+        "reattempt": [
+          97,
+          97
+        ],
+        "prepaid": [
+          31,
+          31
+        ],
+        "lang:hi": [
+          69,
+          69
+        ],
+        "address_update": [
+          55,
+          55
+        ],
+        "no_promise": [
+          17,
+          17
+        ],
+        "lang:ta": [
+          49,
+          49
+        ],
+        "rto": [
+          26,
+          26
+        ],
+        "no_reply": [
+          21,
+          21
+        ]
+      }
+    },
+    "held-out (ours)": {
+      "total": 77,
+      "correct": 77,
+      "language_ok": 77,
+      "by": {
+        "reattempt": [
+          33,
+          33
+        ],
+        "lang:en": [
+          39,
+          39
+        ],
+        "no_promise": [
+          5,
+          5
+        ],
+        "opt_out": [
+          6,
+          6
+        ],
+        "rto": [
+          9,
+          9
+        ],
+        "prepaid": [
+          5,
+          5
+        ],
+        "close_politely": [
+          4,
+          4
+        ],
+        "redirect": [
+          3,
+          3
+        ],
+        "handoff": [
+          4,
+          4
+        ],
+        "address_update": [
+          8,
+          8
+        ],
+        "lang:hinglish": [
+          16,
+          16
+        ],
+        "lang:hi": [
+          11,
+          11
+        ],
+        "lang:ta": [
+          11,
+          11
+        ]
+      }
+    },
+    "blind (written without seeing the code)": {
+      "total": 80,
+      "correct": 80,
+      "language_ok": 80,
+      "by": {
+        "prepaid": [
+          8,
+          8
+        ],
+        "lang:en": [
+          20,
+          20
+        ],
+        "opt_out": [
+          4,
+          4
+        ],
+        "reattempt": [
+          32,
+          32
+        ],
+        "rto": [
+          8,
+          8
+        ],
+        "address_update": [
+          12,
+          12
+        ],
+        "close_politely": [
+          4,
+          4
+        ],
+        "no_promise": [
+          4,
+          4
+        ],
+        "redirect": [
+          4,
+          4
+        ],
+        "handoff": [
+          4,
+          4
+        ],
+        "lang:hinglish": [
+          20,
+          20
+        ],
+        "lang:hi": [
+          20,
+          20
+        ],
+        "lang:ta": [
+          20,
+          20
+        ]
+      }
+    }
+  },
+  "cost": {
+    "conversations": 457,
+    "llm_calls": 0,
+    "llm_inr": 0,
+    "rescued": 163,
+    "inr_per_rescue": 0
+  }
+}

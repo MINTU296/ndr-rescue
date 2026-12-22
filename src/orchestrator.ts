@@ -1,0 +1,104 @@
+import { config } from './config.ts';
+import { addEvent, all, get, isSuppressed, run, saveTenant, upsertShipment } from './db.ts';
+import { log } from './log.ts';
+import { clock, giveUp, onSettled, remind, startConversation } from './agent/engine.ts';
+import { clientFor, settlePending, withLock } from './agent/writeback.ts';
+import { istNow } from './nlu/when.ts';
+import { TmsClient, type Ndr } from './tms/client.ts';
+
+export const pilot = { tenant: '', lastSync: 0, lastError: '', lastPage: 1, total: 0 };
+const inPilot = (brand: string) => config.pilotBrands.length === 0 || config.pilotBrands.includes(brand);
+export const isQuiet = (now: number) => {
+  const h = istNow(now).getUTCHours(), { quietStart: s, quietEnd: e } = config;
+  return s === e ? false : s > e ? h >= s || h < e : h >= s && h < e;
+};
+
+export function initPilot() {
+  if (!config.tmsApiKey) return;
+  const c = new TmsClient(config.tmsApiKey);
+  saveTenant(c.keyHash, config.tmsApiKey);
+  pilot.tenant = c.keyHash;
+}
+
+/** Full sweep reads every page. The quick poll starts at the last known page, because the TMS appends new NDRs at the end. */
+export async function sync(full: boolean) {
+  if (!pilot.tenant) return;
+  const tms = clientFor(pilot.tenant);
+  let fresh = 0;
+  try {
+    for await (const p of tms.iterateNdr(full ? 1 : Math.max(1, pilot.lastPage - 1))) {
+      for (const n of p.data) if (inPilot(n.brand) && upsertShipment(pilot.tenant, n)) fresh++;
+      pilot.total = p.total;
+      if (p.next_page === null) pilot.lastPage = Math.max(1, Math.ceil(p.total / 50));
+    }
+    pilot.lastSync = Date.now(); pilot.lastError = '';
+    if (fresh || full) log.info('ndr_sync', { full, fresh, total: pilot.total });
+  } catch (e) {
+    pilot.lastError = (e as Error).message;
+    log.error('ndr_sync_failed', { why: pilot.lastError });
+  }
+}
+
+/** The webhook is only a hint ("it drops events"): we re-read the NDR from the TMS instead of trusting the body. */
+export async function onWebhook(awb: string | null) {
+  if (!pilot.tenant) return;
+  if (!awb) return sync(false);
+  const n = await clientFor(pilot.tenant).getNdr(awb);
+  if (n && n.status !== 'closed' && inPilot(n.brand)) upsertShipment(pilot.tenant, n);
+}
+
+export async function contact(tenant: string, awb: string) {
+  return withLock(`o:${tenant}:${awb}`, async () => {
+    const s = get('SELECT * FROM shipments WHERE tenant=? AND awb=?', tenant, awb);
+    if (!s || s.outreach !== 'pending') return null;
+    const done = (v: string) => run('UPDATE shipments SET outreach=? WHERE tenant=? AND awb=?', v, tenant, awb);
+    if (isSuppressed(tenant, s.phone_hash)) { done('suppressed'); addEvent(tenant, awb, null, 'not_contacted', { why: 'customer has opted out' }); return null; }
+    // One extra read per customer: never message someone who opted out elsewhere or is already booked.
+    const ship = await clientFor(tenant).getShipment(awb, true);
+    if (ship.opted_out) { done('suppressed'); addEvent(tenant, awb, null, 'not_contacted', { why: 'opted out in the TMS' }); return null; }
+    if (ship.status !== 'NDR') { done('skipped'); addEvent(tenant, awb, null, 'not_contacted', { why: `TMS status is ${ship.status}` }); return null; }
+    const c = startConversation(tenant, JSON.parse(s.ndr) as Ndr, 'web', ship);
+    done('contacted');
+    return c;
+  });
+}
+
+/** Newest failures first, so fresh NDRs meet the 30-minute promise even while a backlog drains. */
+export async function outreach(limit = 5) {
+  if (!config.autoOutreach || !pilot.tenant || isQuiet(clock.now())) return;
+  for (const s of all('SELECT awb FROM shipments WHERE tenant=? AND outreach=? ORDER BY attempted_at DESC LIMIT ?', pilot.tenant, 'pending', limit)) {
+    try { await contact(pilot.tenant, s.awb); } catch (e) { log.warn('outreach_failed', { awb: s.awb, why: (e as Error).message }); }
+  }
+}
+
+/** One reminder, then the desk. Reminders respect quiet hours; handing over to the desk does not message anyone. */
+export async function followUps(now = clock.now()) {
+  const R = config.reminderAfterMin * 60_000, H = config.handoffAfterMin * 60_000;
+  if (!isQuiet(now)) {
+    for (const c of all(`SELECT id FROM conversations WHERE status='active' AND reminded_at IS NULL AND last_agent_at < ? AND (last_customer_at IS NULL OR last_customer_at <= last_agent_at)`, now - R)) await remind(c.id);
+  }
+  for (const c of all(`SELECT id FROM conversations WHERE status='active' AND reminded_at < ?`, now - H)) await giveUp(c.id);
+}
+
+export async function drainOutbox() {
+  for (const s of await settlePending()) await onSettled(s);
+}
+
+const loop = (name: string, ms: number, fn: () => Promise<unknown>) => {
+  const tick = async () => {
+    try { await fn(); } catch (e) { log.error('loop_failed', { name, why: (e as Error).message }); }
+    setTimeout(tick, ms).unref();
+  };
+  void tick();
+};
+export function startLoops() {
+  loop('outbox', 5_000, drainOutbox);
+  loop('follow_ups', 20_000, () => followUps());
+  if (!pilot.tenant) return;
+  let n = 0;
+  loop('sync', config.pollIntervalSec * 1000, () => sync(n++ % 30 === 0));
+  loop('outreach', 3_000, () => outreach());
+  if (config.publicUrl) void clientFor(pilot.tenant).registerWebhook(`${config.publicUrl}/webhooks/tms/${webhookSecret()}`).catch((e) => log.warn('webhook_register_failed', { why: e.message }));
+}
+import { createHmac } from 'node:crypto';
+export const webhookSecret = () => createHmac('sha256', config.appSecret).update('webhook').digest('hex').slice(0, 32);

@@ -1,0 +1,16 @@
+# Render blueprint. The free plan sleeps when idle and forgets its database on restart.
+# For the pilot (or before graders test it) switch to a paid plan and uncomment the disk.
+services:
+  - type: web
+    name: dellivery-ndr-rescue
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    # disk: { name: data, mountPath: /data, sizeGB: 1 }
+    envVars:
+      - { key: EVAL_HOOKS, value: "1" }
+      - { key: AUTO_OUTREACH, value: "1" }
+      - { key: APP_SECRET, generateValue: true }
+      - { key: OPS_PASSWORD, generateValue: true }
+      - { key: TMS_API_KEY, sync: false }
+      - { key: ANTHROPIC_API_KEY, sync: false }

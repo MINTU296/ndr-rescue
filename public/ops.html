@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NDR desk</title><link rel="stylesheet" href="/static/ops.css"><script src="/static/ops.js" defer></script>
+</head>
+<body>
+<form id="login" hidden><h1>NDR desk</h1><label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" required><button class="primary">Sign in</button><p id="login-err" role="alert"></p></form>
+<div id="app" hidden>
+  <header><h1>NDR desk</h1><nav><button data-tab="chats" aria-pressed="true">Conversations</button><button data-tab="waiting" aria-pressed="false">Not contacted</button><button data-tab="brands" aria-pressed="false">Brands</button></nav><p id="sync"></p></header>
+  <dl id="metrics"></dl>
+  <main id="chats">
+    <section id="list-pane">
+      <div class="filters">
+        <input id="q" type="search" placeholder="Search AWB or name" aria-label="Search AWB or name">
+        <select id="f-status" aria-label="Status"><option value="">All statuses</option><option value="needs_ops">Needs a person</option><option value="human">Taken over</option><option value="active">Agent is chatting</option><option value="waiting_tms">Waiting for TMS</option><option value="resolved">Resolved</option><option value="closed">Closed politely</option><option value="opted_out">Opted out</option></select>
+        <select id="f-reason" aria-label="Failure reason"><option value="">All reasons</option><option value="CUSTOMER_NOT_REACHABLE">Not reachable</option><option value="ADDRESS_ISSUE">Address issue</option><option value="FUTURE_DELIVERY_REQUESTED">Asked for later</option><option value="COD_NOT_READY">Cash not ready</option><option value="CUSTOMER_REFUSED">Refused</option></select>
+        <select id="f-brand" aria-label="Brand"><option value="">All brands</option></select>
+        <select id="f-lang" aria-label="Language"><option value="">All languages</option><option value="en">English</option><option value="hinglish">Hinglish</option><option value="hi">Hindi</option><option value="ta">Tamil</option></select>
+        <select id="f-channel" aria-label="Source"><option value="">Live and test</option><option value="web">Live only</option><option value="eval">Test only</option></select>
+      </div>
+      <ul id="list"></ul>
+    </section>
+    <section id="conv" aria-live="off"><p class="empty">Pick a conversation to read it.</p></section>
+    <aside id="side"></aside>
+  </main>
+  <main id="waiting" hidden><div class="page"><h2>Not contacted yet</h2><p id="waiting-note"></p><input id="wq" type="search" placeholder="Search AWB or name" aria-label="Search waiting shipments"><table><thead><tr><th>AWB</th><th>Customer</th><th>Brand</th><th>Reason</th><th>Failed at</th><th></th></tr></thead><tbody id="waiting-rows"></tbody></table></div></main>
+  <main id="brands" hidden><div class="page"><h2>Brand settings</h2><p>Changes apply to the next message the agent sends.</p><table><thead><tr><th>Brand</th><th>Tone</th><th>Languages</th><th>Agent may</th><th></th></tr></thead><tbody id="brand-rows"></tbody></table></div></main>
+</div>
+<div id="toast" role="status"></div>
+</body>
+</html>

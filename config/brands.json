@@ -1,0 +1,6 @@
+{
+  "_default": { "tone": "formal", "languages": ["en", "hi", "hinglish", "ta"], "actions": ["reattempt", "address", "prepaid", "rto"] },
+  "boAt": { "tone": "friendly" },
+  "Bewakoof": { "tone": "friendly" },
+  "Snitch": { "tone": "friendly" }
+}
