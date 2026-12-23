@@ -9,6 +9,7 @@ const read = (p: string) => readFileSync(p, 'utf8').trim().split('\n').map((l) =
 const sets: [string, Sample[]][] = [['held-out (ours)', read('eval/heldout.jsonl')]];
 if (existsSync('eval/blind.jsonl')) sets.push(['blind (written without seeing the code)', read('eval/blind.jsonl')]);
 if (existsSync('eval/blind2.jsonl')) sets.push(['second blind set (written without seeing the code)', read('eval/blind2.jsonl')]);
+if (existsSync('eval/blind3.jsonl')) sets.push(['third blind set (written without seeing the code)', read('eval/blind3.jsonl')]);
 if (existsSync(`${PACK}/sample_conversations.jsonl`)) sets.unshift(['client pack', read(`${PACK}/sample_conversations.jsonl`)]);
 else console.log(`No pack at ${PACK} (see README), scoring only our own set.`);
 

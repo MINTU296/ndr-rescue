@@ -25,7 +25,7 @@ const STOP_MSG = [
   rx(`(?<!bus |don't |dont |not )\\bstop\\b.{0,20}(?:${MSG}|sending|bhejna|spam|calling|bothering|disturbing)`),
   rx(`${MSG}.{0,20}(?:\\bmat\\b|\\bband\\b|\\bbandh\\b|\\bna kar|\\bnahi chahiye|\\bstop\\b|मत|बंद|नहीं चाहिए|vendam|anuppatheenga|anupadheenga)`),
   // Only these words may stand in between: "never got a message" and "I don't have whatsapp" are not opt-outs.
-  rx(`(?:don'?t|do not|never|no more|no longer|stop)\\s+(?:(?:ever|you|dare|want|need|wish|like|send|sending|write|keep|again|me|us|to|get|receive|any|more|your|ur|these|those|this|such|further|of|the|all)\\s+){0,7}(?!(?:contact|messag|text|whatsapp)\\w*ed\\b)${MSG}(?!.{0,12}(?:before|until|till))`),
+  rx(`(?:don'?t|do not|never|no more|no longer|stop)\\s+(?:(?:ever|to see|you|dare|want|need|wish|like|send|sending|write|keep|again|me|us|to|get|receive|any|more|your|ur|these|those|this|such|further|of|the|all)\\s+){0,7}(?!(?:contact|messag|text|whatsapp)\\w*ed\\b)${MSG}(?!.{0,12}(?:before|until|till))`),
   rx(`\\b(?:quit|cease|enough (?:of|with))\\b.{0,20}(?:${MSG}|sending|spamming|bothering|disturbing)`),
   rx('\\b(?:take|get|remove|delete|drop|cut)\\s+(?:me|my (?:number|no|contact|name|phone))\\b.{0,24}\\b(?:off|from|out of)\\b.{0,20}\\b(?:list|lists|database|db|system|records?|group|this|here|contacts?)\\b'),
   rx("(?:don'?t|do not|never|no longer|not)\\b.{0,20}\\bhear (?:anything )?from (?:you|u|this)\\b"),
@@ -38,6 +38,10 @@ const STOP_MSG = [
   rx(`(?:\\bmat\\b|मत|\\bband\\b|बंद).{0,8}${MSG}`),
   rx('(?:மெசேஜ்|மேசேஜ்|செய்தி|மெஸேஜ்)\\S*.{0,25}(?:அனுப்பாத|வேண்டாம்|நிறுத்)'),
   rx('\\b(?:unsubscribe|opt[ -]?out|remove my number|remove me)\\b'),
+  rx(`${TA_MSG}\\S*.{0,25}(?:வரக்\\s*கூடாது|வர(?:வே)?\\s*(?:வேண்டா|வேணாம்))`), rx('^(?!.*(?:பொருள|ஆர்டர|ஐட்டம|பார்சல)).*(?:லிஸ்ட்|பட்டியல)\\S*.{0,30}(?:எடுத்து|எடுங்க|நீக்|தூக்)'),
+  rx('\\b(?:mera|meri|mujhe|mujhko|hame|humein|hamara|naam|number)\\b.{0,24}\\blist se\\b.{0,14}\\b(?:hata|nikal|delete)|\\blist se\\b.{0,8}\\b(?:mera|mujhe|hame|naam|number)\\b.{0,24}\\b(?:hata|nikal|delete)'),
+  rx('(?:मेरा|मुझे|हमें|हमारा|नाम|नंबर).{0,24}(?:लिस्ट|सूची) से.{0,14}(?:हटा|निकाल|डिलीट)|(?:लिस्ट|सूची) से.{0,8}(?:मेरा|मुझे|हमें|नाम|नंबर).{0,24}(?:हटा|निकाल|डिलीट)'),
+  rx(`${MSG}.{0,12}(?:\\b(?:nahi|nahin|nhi|na)\\s+aa(?:na|ne|ye|yein?|e)\\s+(?:chahiye|chaiye|chahie)\\b(?!\\s*th)|(?<![\\p{L}\\p{M}])(?:नहीं|न|ना)\\s*(?:आना|आने|आए|आएं)\\s*चाहिए)`),
   rx('^\\W*stop\\b\\W+(?!the\\b|this\\b|my\\b|delivery|order|parcel|ye |yeh )'),
 ];
 /** Might mean "no more messages". Too costly to guess either way, so the agent asks. */
@@ -84,12 +88,13 @@ const RTO = [
   rx('wapas\\s*(?:le|bhej|kar|kr)|(?:vapas|vapis|wapis)\\s*(?:le|bhej|kar)'), rx('नहीं\\s*(?:चाहिए|लेना|लूंगा|लूंगी|चाहता|चाहती)|(?:चाहिए|लेना)\\s*(?:ही\\s*)?नहीं'), rx('रद्द|कैंसिल|रिटर्न|मत\\s*(?:भेजो|भेजना|लाओ)'), rx('वापस\\s*(?:ले|भेज|कर)'),
   rx('வேண்டாம்|வேணாம்|ரத்து|கேன்சல்|திருப்பி\\s*(?:அனுப்ப|எடு|கொண்டு)|ரிட்டர்ன்|தேவையில்ல|தேவை\\s*இல்ல'), rx('\\b(?:vendam|venam|venda|thevai illa|thevaiyillai)\\b'),
 ];
+const TA_APP = '(?:யூபிஐ|யுபிஐ|ஜி\\s*பே|கூகுள்\\s*பே|(?:ஃபோன்|போன்)\\s*பே(?!ச)|பேடிஎம்|பேடியம்)';
 const F: Record<string, RegExp[]> = {
   want: [rx("\\b(?:i|we|still|yes)\\s*(?:do\\s*)?(?:want|need)\\b(?! (?:to (?:cancel|return|talk|speak)))"), rx('\\b(?:deliver|redeliver|re-deliver|send it|send again|try again|bring it|please come|come again|reschedule)\\w*\\b'), rx('(?<!nahi |nahin |nhi )\\b(?:chahiye|chaiye|bhej do|bhejo|bhej dijiye|bhejna|bhej dena|aa jao|aa jaiye|aana|dobara|phir se)\\b'),
     rx('(?<!नहीं )(?:चाहिए|भेज दीजिए|भेज दो|भेजो|भेजिए|भेजना|आ जाइए|आ जाओ|आइए|दोबारा|फिर से)'), rx('வேண்டும்|வேணும்|அனுப்பு|அனுப்புங்கள்|வாருங்கள்|வாங்க|கொண்டு வா|மீண்டும்'), rx('\\b(?:venum|vaanga|vanga|anuppunga|kondu vaanga)\\b')],
-  prepaid: [rx('\\bonline\\s*(?:la|le|aa|a|ah)?\\s*(?:kat\\w*|pan\\w*|kudu\\w*|sel\\w*)|\\blink\\s*(?:anup\\w*|kudu\\w*|podu\\w*)'), rx('^\\W*(?:online|link|upi)(?: (?:please|pls|karo|se|payment|hi))?\\W*$'), rx('\\b(?:pay|payment|paying)\\b.{0,14}\\b(?:online|upi|link|card|now|digitally|gpay|phonepe|paytm)\\b'), rx('\\bonline\\b.{0,12}(?:pay|payment|kar|de|transfer)'), rx('\\b(?:upi|gpay|g pay|google pay|phone ?pe|paytm|prepaid|pre-paid|net ?banking|qr code|qr)\\b'), rx('\\b(?:payment|pay)\\s*link\\b|\\blink\\s*(?:bhej|send|do\\b|dedo)|\\bsend\\b.{0,10}\\blink\\b'), rx('\\b(?:debit|credit) card\\b|\\bby card\\b|\\bcard se\\b'),
-    rx('ऑनलाइन|यूपीआई|लिंक\\s*(?:भेज|दे)|पेमेंट लिंक|गूगल पे|फोन पे|पेटीएम|कार्ड से'), rx('ஆன்லைன|யூபிஐ|யுபிஐ|லிங்க|ஜிபே|கூகுள் பே|கார்டு')],
-  no_prepaid: [rx('\\b(?:online|upi|gpay|link)\\b.{0,20}\\b(?:theriyathu|theriyadhu|teriyathu|vendam|venam|mudiyathu|mudiyadhu|pudikala|nahi aata|nahi aati)\\b'), rx("(?:don'?t|do not|won'?t|will not|cannot|can'?t|not)\\s+(?:want\\s+to\\s+|like\\s+to\\s+|wish\\s+to\\s+|be able to\\s+)?(?:pay|use|do|trust|have)\\s.{0,12}(?:online|upi|link|gpay|card|prepaid)"), rx('\\b(?:online|upi|prepaid|link|gpay)\\b.{0,16}\\b(?:nahi|nahin|nhi|mat|not)\\b(?!\\s*tha)'), rx('(?:ऑनलाइन|यूपीआई|लिंक).{0,16}(?:नहीं|मत)'), rx('(?:ஆன்லைன|யூபிஐ|லிங்க)\\S*.{0,20}(?:வேண்டாம்|முடியாது|மாட்டேன்|இல்லை)')],
+  prepaid: [rx('\\bonline\\s*(?:la|le|aa|a|ah)?\\s*(?:kat\\w*|pan\\w*|kudu\\w*|sel\\w*)|\\blink\\s*(?:anup\\w*|kudu\\w*|podu\\w*)'), rx('^\\W*(?:online|link|upi)(?: (?:please|pls|karo|se|payment|hi))?\\W*$'), rx('\\b(?:pay|payment|paying)\\b.{0,14}\\b(?:online|upi|link|card|now|digitally|gpay|phonepe|paytm)\\b'), rx('\\bonline\\b.{0,12}(?:pay|payment|kar|de|transfer)'), rx('\\b(?:upi|gpay|g pay|google pay|phone ?pe(?!\\s+(?:baat|call|bat[ao]\\w*|bol\\w*|msg|message|mat))|paytm|prepaid|pre-paid|net ?banking|qr code|qr)\\b'), rx('\\b(?:payment|pay)\\s*link\\b|\\blink\\s*(?:bhej|send|do\\b|dedo)|\\bsend\\b.{0,10}\\blink\\b'), rx('\\b(?:debit|credit) card\\b|\\bby card\\b|\\bcard se\\b'),
+    rx('ऑनलाइन|यूपीआई|लिंक\\s*(?:भेज|दे)|पेमेंट लिंक|गूगल\\s*पे|फोन\\s*पे(?!\\s*(?:बात|कॉल|बता|बोल|मैसेज))|जी\\s*पे(?![\\p{L}\\p{M}])|पेटीएम|कार्ड से'), rx(`ஆன்லைன|லிங்க|${TA_APP}|கார்டு`)],
+  no_prepaid: [rx('\\b(?:online|upi|gpay|link)\\b.{0,20}\\b(?:theriyathu|theriyadhu|teriyathu|vendam|venam|mudiyathu|mudiyadhu|pudikala|nahi aata|nahi aati)\\b'), rx("(?:don'?t|do not|won'?t|will not|cannot|can'?t|not)\\s+(?:want\\s+to\\s+|like\\s+to\\s+|wish\\s+to\\s+|be able to\\s+)?(?:pay|use|do|trust|have)\\s.{0,12}(?:online|upi|link|gpay|card|prepaid)"), rx('\\b(?:online|upi|prepaid|link|gpay)\\b.{0,16}\\b(?:nahi|nahin|nhi|mat|not)\\b(?!\\s*tha)'), rx('(?:ऑनलाइन|यूपीआई|लिंक|गूगल\\s*पे|फोन\\s*पे|पेटीएम).{0,16}(?:नहीं|मत)'), rx(`(?:ஆன்லைன|லிங்க|${TA_APP})\\S*.{0,20}(?:வேண்டாம்|வேணாம்|முடியாது|மாட்டேன்|இல்லை|இல்ல)`)],
   no_cash: [rx('\\b(?:cash|panam|kaasu)\\s*(?:ah|a|la)?\\s*(?:tharen|tharren|taren|kudukuren|kudukkaren|ready)\\b'), rx('\\b(?:kaasu|cash|panam)\\s+(?:illa|illai|ila)\\b'), rx("(?:didn'?t|did not|don'?t|do not|no|not)\\s+(?:have\\s+)?(?:enough\\s+|any\\s+|the\\s+)?(?:cash|change|money)"), rx('(?:cash|paise|paisa)\\s*(?:nahi|nahin|nhi)'), rx('(?:नकद|कैश|पैसे|पैसा)\\s*नहीं'), rx('(?:பணம்|கேஷ்|காசு)\\s*(?:இல்லை|இல்ல)'), rx('(?:panam|cash|kaasu)\\s*(?:illa|illai)')],
   cash: [rx("\\bcash\\b.{0,14}(?:ready|de dunga|dunga|dungi|dedunga|hai\\b|rakh|available|only|at door|on delivery|ke saath)"), rx('(?:pay|keep|have|give|arrange).{0,14}\\bcash\\b'), rx('\\bcod\\b'), rx('(?:नकद|कैश)\\s*(?:दे|दूंगा|दूंगी|तैयार|है|रख)'), rx('(?:பணம்|கேஷ்)\\s*(?:தருகிறேன்|தரேன்|தயார்|கொடுக்கிறேன்|ரெடி|இருக்கு)|பணமாக')],
   human: [rx('(?<!delivery |courier )\\b(?:human|real person|live agent|agent|executive|customer care|customer support|manager|supervisor|your team|someone from)\\b'), rx('\\b(?:talk|speak)\\s+(?:to|with)\\b'), rx('\\bcall me\\b(?!.{0,16}(?:before|when|once|on reaching))'), rx('(?<!pehle )\\b(?:mujhe call|call karo|call kijiye|phone karo|baat karni|baat karao|baat karwao|baat karna)\\b(?!.{0,12}pehle)'), rx('(?<!पहले )(?:मुझे कॉल|कॉल करो|कॉल कीजिए|फोन करो|बात कर(?:नी|ाओ|वाओ|ना))|मैनेजर|कस्टमर केयर'), rx('(?:அழையுங்கள்|கால் பண்ணுங்க|போன் பண்ணுங்க|பேச வேண்டும்|பேசணும்|மேனேஜர்)')],
@@ -100,7 +105,7 @@ const F: Record<string, RegExp[]> = {
   complaint: [rx("\\b(?:no ?one|nobody|no body|never|not)\\s+(?:even\\s+)?(?:came|come|called|call|visited|showed|attempted)\\b"), rx("\\b(?:didn'?t|did not)\\s+(?:even\\s+)?(?:come|call|ring|visit|attempt|deliver)\\b"), rx('\\bfake (?:attempt|remark|update|status)\\b|\\blying\\b|\\bjhoot\\w*\\b|\\bi was (?:at )?home\\b|\\bwas (?:at )?home (?:all|whole)\\b'), rx('\\bkoi (?:bhi )?(?:nahi|nahin|nhi) aaya\\b|\\baaya hi nahi\\b|\\bcall (?:hi )?(?:nahi|nahin|nhi)\\s*(?:aaya|kiya|ki)\\b|\\bghar (?:pe|par) hi th'), rx('कोई (?:भी )?नहीं आया|आया ही नहीं|कॉल (?:ही )?नहीं|झूठ|घर पर ही था'), rx('யாரும் (?:வரவில்லை|வரல|வரலை)|வரவே இல்லை|பொய்|yaarum varala')],
   later: [rx("\\b(?:tell|inform|update|reply|confirm|let) (?:you|u)? ?(?:know )?later\\b|\\blet (?:you|u) know\\b|\\bwill (?:tell|inform|check|confirm)\\b|\\bnot sure\\b|\\blet me (?:check|ask|think)\\b|\\b(?:wait|busy (?:now|right now))\\b|^\\W*later\\W*$|\\bmaybe later\\b|\\bnot now\\b"), rx('\\bbaad\\s?(?:me|mein)\\b|\\b(?:batata|batati|bataunga|bataungi|bata dunga|puch ke|puchh? kar|pooch ke|soch ke|sochke|ruko|abhi busy)\\b'), rx('बाद में|बताता|बताती|बताऊं|पूछ कर|पूछकर|सोच|रुको|अभी व्यस्त'), rx('பிறகு சொல்|அப்புறம்|பின்னர்|யோசி|கேட்டு சொல்|பொறு|apram|apuram|solren')],
   wrong_person: [rx('\\bwrong (?:number|person|no\\b)|\\bnot the right person\\b|\\b(?:number|phone) (?:is )?(?:not|wrong)|\\bi don\'?t know (?:him|her|them|this person|any)\\b|\\bno (?:one|person) (?:by|of|with) (?:this|that) name\\b|\\bi am not (?:the |mr|mrs|ms)'), rx('\\bgalat (?:number|aadmi)\\b|\\bwrong no\\b|\\bnumber galat\\b|\\bis naam ka koi\\b'), rx('गलत (?:नंबर|आदमी)|रॉन्ग नंबर|इस नाम का कोई'), rx('ராங்\\s*நம்பர்|தவறான (?:எண்|நம்பர்)|தப்பான நம்பர்|wrong number')],
-  received: [rx('\\balready\\s+(?:received|got|delivered|have it|collected)\\b|\\b(?:received|got|collected)\\s+(?:it|the (?:order|parcel|package|item))\\b(?:\\s+already)?|\\b(?:was|has been|is) delivered\\b'), rx('\\bmil (?:gaya|gya|chuka|gayi)\\b|\\bdeliver ho (?:gaya|chuka)\\b'), rx('मिल (?:गया|चुका|गई)|डिलीवर हो (?:गया|चुका)'), rx('கிடைத்துவிட்டது|கிடைச்சிடுச்சு|கிடைத்தது|வந்துவிட்டது|வந்துடுச்ச|வந்துருச்ச|வந்துட்டது|kidachiduchu|vandhuduchu')],
+  received: [rx('\\balready\\s+(?:received|got|delivered|have it|collected)\\b|\\b(?:received|got|collected)\\s+(?:it|the (?:order|parcel|package|item))\\b(?:\\s+already)?|\\b(?:was|has been|is) delivered\\b'), rx('\\bmil (?:gaya|gya|chuka|gayi)\\b|\\bdeliver ho (?:gaya|chuka)\\b'), rx('मिल (?:गया|चुका|गई)|डिलीवर हो (?:गया|चुका)'), rx('கிடைத்துவிட்டது|கிடைச்சிடுச்ச|கிடைச்சிருச்ச|கிடைச்சுடுச்ச|கிடைத்தது|வந்துவிட்டது|வந்துடுச்ச|வந்துருச்ச|வந்துட்டது|kidachiduchu|vandhuduchu')],
   paid: [rx("\\balready paid\\b|\\bpaid already\\b|\\bi (?:have |had |'ve )?paid\\b|\\bpayment (?:is )?(?:already )?(?:done|completed|made)\\b"), rx('\\b(?:payment|pay|paise)\\s*(?:pehle hi\\s*)?(?:kar (?:diya|chuka|chuki|di)|ho (?:gaya|gya|chuka)|de diy[ea])\\b'), rx('(?:भुगतान|पेमेंट|पैसे)\\s*(?:पहले ही\\s*)?(?:कर (?:दिया|चुका)|हो (?:गया|चुका)|दे दिए)'), rx('(?:ஏற்கனவே|முன்பே).{0,12}(?:பணம்|செலுத்)|பணம் (?:கட்டிட்டேன்|செலுத்திவிட்டேன்)')],
   address_ok: [rx('\\b(?:address|pata)\\s*(?:to|toh|is|bilkul)?\\s*(?:already\\s*)?(?:correct|right|same|sahi|theek|thik|fine|ok)\\b(?!\\s*(?:nahi|nahin|nhi))'), rx('\\b(?:same|correct|right|sahi|wahi) (?:address|pata)\\b(?!\\s*(?:is|hai|:))|\\bno change in address\\b'), rx('पता\\s*(?:तो\\s*)?(?:बिल्कुल\\s*)?(?:सही|ठीक|वही)(?!\\s*नहीं)|वही पता'), rx('முகவரி\\s*(?:சரி|அதே|சரியானது|சரியாக)|அதே முகவரி')],
   address_bad: [rx('\\b(?:address|location|pata(?!\\s*(?:nahi|nahin|nhi|hai|chal|karo)))\\b.{0,20}(?:wrong|incorrect|incomplete|change|new|galat|badal|update|different|nahi)'), rx('\\b(?:change|new|update|wrong|different|naya|galat|dusre|doosre)\\b.{0,12}\\b(?:address|location|pata)\\b'), rx('पता.{0,14}(?:गलत|बदल|अधूरा|नया)|(?:नया|गलत|दूसर[ाे]) पत[ाे]'), rx('முகவரி\\S*.{0,14}(?:தவறு|தப்பு|மாற்ற|மாத்த|வேற)|(?:புதிய|வேறு) முகவரி'), rx('(?:house|ghar|makan|flat).{0,10}(?:no|number).{0,14}(?:missing|galat|wrong|chhoot)')],
@@ -110,6 +115,9 @@ const F: Record<string, RegExp[]> = {
   no_landmark: [rx("\\bno (?:such )?landmark\\b|\\blandmark\\b.{0,8}\\b(?:nahi|nahin|nhi|none|no)\\b|\\bnothing (?:near|nearby)\\b|\\b(?:don'?t|do not) (?:know|have).{0,12}landmark|(?:लैंडमार्क|निशानी).{0,8}नहीं|कोई लैंडमार्क नहीं|லேண்ட்மார்க்\\S*.{0,8}இல்லை")],
   offtopic: [rx('\\b(?:cricket|match|score|ipl|weather|movie|song|joke|recommend|suggest|election|news|horoscope|recipe)\\b|\\bphone batao\\b'), rx('मैच|क्रिकेट|मौसम|चुटकुला|गाना|फिल्म'), rx('மேட்ச|கிரிக்கெட|வானிலை|ஜோக்|படம்|பாட்டு')],
 };
+
+/** "Your message reached me" is not "the parcel reached me". */
+const GOT_MESSAGE = rx('(?:\\b(?:message|msg|sms|call|otp|link)\\b|मैसेज|मेसेज|संदेश|कॉल|लिंक|ओटीपी).{0,14}(?:\\bmil (?:ga|gy|chuk)|मिल (?:ग|चु))|(?:மெசேஜ்|மேசேஜ்|செய்தி|கால்|லிங்க்).{0,14}(?:கிடை|வந்து)');
 
 const YES = ['yes', 'yess', 'yeah', 'yea', 'yep', 'yup', 'ya', 'y', 'correct', 'right', 'ok', 'okay', 'okk', 'okey', 'k', 'kk', 'confirm', 'confirmed', 'sure', 'fine', 'done', 'perfect', 'good', 'great', 'exactly', 'go ahead', 'proceed', 'agreed', 'looks good', 'works', 'that works',
   'haan', 'han', 'ha', 'haa', 'haanji', 'haan ji', 'hanji', 'ji', 'ji haan', 'sahi', 'theek', 'thik', 'thek', 'theek hai', 'thik hai', 'bilkul', 'pakka', 'kar do', 'chalega', 'zaroor', 'हां', 'जी', 'हां जी', 'सही', 'ठीक', 'बिल्कुल', 'पक्का', 'कर दो', 'कर दीजिए', 'ओके', 'यस',
@@ -126,7 +134,7 @@ const ASK_LANG: [RegExp, Lang][] = [
   [rx('\\btamil\\b|தமிழ்'), 'ta'],
 ];
 
-export function understandRules(raw: string, now: number): Nlu {
+export function understandRules(raw: string, now: number, base: string | null = null): Nlu {
   const flags = new Set<Flag>();
   const full = norm(raw);
   const lang = detectLang(raw);
@@ -140,7 +148,7 @@ export function understandRules(raw: string, now: number): Nlu {
   if (STOP_MAYBE.some((r) => r.test(full))) flags.add('stop_maybe');
   for (const re of PROMISE) { if (t.search(re) >= 0) { flags.add('promise'); t = t.replace(re, ' '); } }
 
-  const w = parseWhen(t, now);
+  const w = parseWhen(t, now, base);
   n.date = w.date; n.slot = w.slot; n.far = w.far; n.flexible = w.flexible;
   t = w.rest;
 
@@ -150,7 +158,8 @@ export function understandRules(raw: string, now: number): Nlu {
   if (NOT_ORDERED.some((r) => r.test(t2))) { flags.add('rto'); flags.add('not_ordered'); }
   const rtoText = paymentNo ? t.replace(F.no_prepaid![1]!, ' ').replace(F.no_prepaid![2]!, ' ').replace(F.no_prepaid![3]!, ' ').replace(F.no_prepaid![0]!, ' ') : t;
   if (RTO.some((r) => r.test(NO_TO_CASH.reduce((x, r) => x.replace(r, ' '), rtoText)))) flags.add('rto');
-  for (const [k, res] of Object.entries(F)) if (res.some((r) => r.test(k === 'complaint' || k === 'status' || k === 'human' ? full : t2))) flags.add(k as Flag);
+  for (const [k, res] of Object.entries(F)) if (res.some((r) => r.test(k === 'complaint' || k === 'status' || k === 'human' || k === 'received' ? full : t2))) flags.add(k as Flag);
+  if (GOT_MESSAGE.test(full)) flags.delete('received');
   if (/(?:\bnot|n't|\bnever|\byet to)\s+(?:\w+\s+)?(?:receiv|got|get|collect|deliver)|(?:nahi|nahin|nhi)\s*(?:mila|mili|aaya)|नहीं\s*(?:मिला|मिली|आया)|கிடைக்கவில்லை|கிடைக்கல/iu.test(full)) flags.delete('received');
   if (flags.has('no_prepaid')) flags.delete('prepaid');
   if (flags.has('no_cash')) flags.delete('cash');

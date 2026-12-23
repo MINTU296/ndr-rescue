@@ -45,7 +45,17 @@ const WEEKDAYS: [RegExp, number][] = ([
   [['saturday', 'sat', 'shanivar', 'shaniwar', 'shanivaar', 'शनिवार', 'சனி', 'sani kizhamai'], 6],
 ] as [string[], number][]).map(([w, d]) => [words(w, 'gu'), d]);
 // "not tomorrow, the day after that": counted from the day just mentioned.
-const NEXT_DAY = words(['next day', 'the day after that', 'day after that', 'following day', 'uske agle din', 'agle din', 'uske baad wale din', 'उसके अगले दिन', 'अगले दिन', 'அதற்கு அடுத்த நாள்', 'அடுத்த நாள்', 'adutha naal'], 'gu');
+const NEXT_DAY = words(['next day', 'the next day', 'the day after that', 'day after that', 'following day', 'uske agle din', 'agle din', 'uske baad wale din', 'उसके अगले दिन', 'अगले दिन', 'அதற்கு அடுத்த நாள்', 'அடுத்த நாள்', 'adutha naal'], 'gu');
+const PREV_DAY = words(['the day before that', 'day before that', 'a day before that', 'one day before that', 'one day before', 'a day before', 'one day earlier', 'a day earlier', 'usse ek din pehle', 'us se ek din pehle', 'uske ek din pehle', 'ek din pehle', '1 din pehle', 'usse pehle wale din',
+  'उससे एक दिन पहले', 'उसके एक दिन पहले', 'एक दिन पहले', '1 दिन पहले', 'அதற்கு முந்தைய நாள்', 'அதற்கு முந்தின நாள்', 'அதுக்கு முந்தின நாள்', 'முந்தைய நாள்', 'முந்தின நாள்', 'ஒரு நாள் முன்னாடி', 'ஒரு நாள் முன்பு', 'oru naal munnadi'], 'gu');
+/** "Call me one day before" is not a new delivery day. */
+const NOTICE = /\b(?:call|inform|tell|msg|message|notify|phone|bata\w*)\b|बता|कॉल|फोन|சொல்|கால்|போன்/u;
+// Holidays people name instead of a date: [month, day].
+const HOLIDAYS: [RegExp, number, number][] = [
+  [words(['christmas eve', 'xmas eve'], 'gu'), 12, 24], [words(['christmas day', 'christmas', 'xmas day', 'xmas', 'x-mas', 'bada din', 'bade din', 'क्रिसमस', 'बड़ा दिन', 'बड़े दिन', 'கிறிஸ்துமஸ்', 'கிறிஸ்மஸ்'], 'gu'), 12, 25],
+  [words(["new year's eve", 'new years eve', 'new year eve'], 'gu'), 12, 31], [words(["new year's day", 'new years day', 'new year day', 'new year', 'naya saal', 'नया साल', 'नए साल', 'புத்தாண்டு'], 'gu'), 1, 1],
+  [words(['republic day', 'गणतंत्र दिवस', 'குடியரசு தினம்'], 'gu'), 1, 26], [words(['independence day', 'स्वतंत्रता दिवस', 'சுதந்திர தினம்'], 'gu'), 8, 15],
+];
 const FAR = words(['next week', 'next month', 'after a week', 'one week', 'a week later', 'week later', 'month end', 'agle hafte', 'agle hafta', 'agle week', 'agle mahine', 'ek hafte', 'hafte baad',
   'अगले हफ्ते', 'अगले सप्ताह', 'अगले महीने', 'एक हफ्ते', 'அடுத்த வாரம்', 'அடுத்த மாதம்', 'ஒரு வாரம்', 'adutha vaaram'], 'gu');
 const NUM: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, ek: 1, do: 2, teen: 3, char: 4, chaar: 4, paanch: 5, एक: 1, दो: 2, तीन: 3, चार: 4, पांच: 5, 'ஒரு': 1, 'இரண்டு': 2, 'ரெண்டு': 2, 'மூன்று': 3, 'மூணு': 3 };
@@ -68,13 +78,15 @@ const BETWEEN = /\b(?:between|btw|from)\s+(\d{1,2})\s*(?:-|to|and|&)\s*(\d{1,2})
 // "10-11" and "1 to 2" are hours, not 10 November. "2-3 days" is neither.
 const HOURS = /(?<![\d/.:-])(\d{1,2})\s*(?:-|to|se|से)\s*(\d{1,2})(?![\d/.:-]|\s*(?:days?|din|दिन|நாள்|weeks?|hours?|hrs?|ghante|floor|st\b|nd\b|rd\b|th\b))/gu;
 const CLOCK = /(?<![\d:/-])(\d{1,2}):([0-5]\d)(?![\d:])/gu;
-const GREETING = /(?:good|gud|gd|happy)\s*(?:morning|afternoon|evening|night|mrng)|शुभ\s*(?:प्रभात|संध्या|रात्रि)|காலை\s*வணக்கம்|மாலை\s*வணக்கம்/gu;
+const GREETING = /(?:good|gud|gd|happy)\s*(?:morning|afternoon|evening|night|mrng)|शुभ\s*(?:प्रभात|संध्या|रात्रि)|காலை\s*வணக்கம்|மாலை\s*வணக்கம்|(?:happy|merry)\s+(?:christmas|xmas|new year)/gu;
 export const FLEX = words(['anytime', 'any time', 'any slot', 'whole day', 'all day', 'full day', 'kabhi bhi', 'kisi bhi time', 'kisi bhi samay', 'koi bhi time', 'pura din', 'poora din', 'din bhar',
   'कभी भी', 'किसी भी समय', 'पूरा दिन', 'दिन भर', 'எப்போது வேண்டுமானாலும்', 'எப்ப வேணும்னாலும்', 'எந்த நேரமும்', 'eppo venumnalum']);
 
 const NEG_AFTER = new RegExp(words(['nahi', 'nahin', 'nhi', 'mat', 'not', "isn't", "won't", 'wont', "can't", 'cant', 'cannot', "doesn't", 'no', 'busy', 'bahar', 'outside', 'travelling', 'traveling', 'unavailable', 'tha', 'thi',
   'was', 'नहीं', 'मत', 'था', 'थी', 'थे', 'बाहर', 'व्यस्त', 'முடியாது', 'வேண்டாம்', 'இல்லை', 'மாட்டேன்', 'இல்ல', 'mudiyathu', 'mudiyadhu', 'vendam', 'illa']).source, 'u');
 const NEG_BEFORE = /(?:\bnot|n't|\bcannot|\bcant|\bwont|\bdont|\bno|\bbusy|\baway|\bout)\s(?:(?!\b(?:come|deliver|send|bring|redeliver|please|so|but)\b).){0,28}$/u;
+
+const CORRECTED = /\b(?:no|nahi|nahin|nhi|wait|ruk\w*|actually|sorry|rather|balki|illa|illai)\b|नहीं|रुक|बल्कि|सॉरी|இல்ல|வேண்டாம்|வேணாம்|இருங்க/u;
 
 function resolveWeekday(d: number, now: number) {
   const today = istNow(now).getUTCDay();
@@ -100,7 +112,8 @@ function hourToSlot(h: number, mer: string | undefined, before: boolean): Slot |
 
 export type When = { date: string | null; slot: Slot | null; far: boolean; flexible: boolean; rest: string };
 
-export function parseWhen(raw: string, now: number): When {
+/** `base`: the day already agreed, for "one day later" with no other day in the message. */
+export function parseWhen(raw: string, now: number, base: string | null = null): When {
   let t = norm(raw).replace(GREETING, (m) => ' '.repeat(m.length))
     .replace(/\bnot before\b/g, 'after     ')
     .replace(/\bno (?:problem|issue|issues|worries)\b/g, (m) => ' '.repeat(m.length));
@@ -111,13 +124,15 @@ export function parseWhen(raw: string, now: number): When {
     if (value && !taken(start, end)) found.push({ kind, value, start, end });
   };
   for (const m of t.matchAll(FAR)) add('date', 'far', m);
+  for (const m of t.matchAll(NEXT_DAY)) add('date', '+1', m); // counted below, once every other day is known
+  for (const m of t.matchAll(PREV_DAY)) add('date', '-1', m);
+  for (const [re, mo, d] of HOLIDAYS) for (const m of t.matchAll(re)) {
+    const about = /\b(?:after|before)\s+$/.test(t.slice(0, m.index)) || /^\s*(?:ke baad|se pehle|के बाद|से पहले|க்கு (?:பிறகு|அப்புறம்|முன்))/u.test(t.slice(m.index! + m[0].length));
+    if (!about) add('date', resolveDayOfMonth(d, mo, now), m);
+  }
   for (const [re, o] of DAY_WORDS) for (const m of t.matchAll(re)) {
     add('date', isoDay(now, o), m);
     if (m[0] === 'tonight') found.push({ kind: 'slot', value: 'evening', start: m.index!, end: m.index! + m[0].length });
-  }
-  for (const m of t.matchAll(NEXT_DAY)) {
-    const prev = found.filter((x) => x.kind === 'date' && x.end <= m.index! && x.value !== 'far').at(-1);
-    add('date', prev ? new Date(Date.parse(prev.value) + 86400_000).toISOString().slice(0, 10) : isoDay(now, 1), m);
   }
   for (const m of t.matchAll(NOW_DELIVER)) add('date', isoDay(now), m);
   for (const m of t.matchAll(TIME)) {
@@ -178,11 +193,19 @@ export function parseWhen(raw: string, now: number): When {
       blank.push([m.start - (before.length - negB.index!), m.end]);
     }
   }
+  for (const [i, m] of found.entries()) if (m.kind === 'date' && /^[+-]1$/.test(m.value)) {
+    const prev = found.slice(0, i).filter((x) => x.kind === 'date' && x.value !== 'far').at(-1), from = prev?.value ?? base;
+    const back = m.value === '-1', near = t.slice(Math.max(0, m.start - 14), m.end + 16);
+    if (back && (!from || NOTICE.test(near) || (prev && !prev.dropped && !/that|us|उस|அத/u.test(t.slice(m.start, m.end))))) m.dropped = true;
+    m.value = from ? new Date(Date.parse(from) + (back ? -86400_000 : 86400_000)).toISOString().slice(0, 10) : isoDay(now, 1);
+  }
   const live = found.filter((m) => !m.dropped);
   const either = /\b(?:or|ya)\b|(?<![\p{L}\p{M}])या(?![\p{L}\p{M}])|அல்லது/u.test(t);
   const pick = (k: Mention['kind']) => {
     const c = live.filter((m) => m.kind === k);
-    return (either ? c[0] : c[c.length - 1])?.value ?? null;
+    // "afternoon or... no wait, evening": what comes after the correction counts.
+    const fixed = c.length > 1 && CORRECTED.test(t.slice(c[0]!.end, c.at(-1)!.start));
+    return (either && !fixed ? c[0] : c[c.length - 1])?.value ?? null;
   };
   const date = pick('date');
   const chars = [...found.map((m) => [m.start, m.end] as [number, number]), ...blank];

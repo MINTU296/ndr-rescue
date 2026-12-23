@@ -66,7 +66,7 @@ The TMS sandbox gives every test NDR the same phone number. So in these test cha
 
 ## Tests and accuracy
 ```
-npm test                    # 64 tests, including lost responses, TMS outages and crashes
+npm test                    # 68 tests, including lost responses, TMS outages and crashes
 npm run eval                # scores conversations by the final state of a fake TMS
 npm run eval -- --faults    # same, with 10% errors and 30% of write responses lost
 npm run smoke               # plays customers against a running app and the real sandbox
@@ -81,11 +81,12 @@ Results with **local rules only, no LLM**:
 | Our own set, 77 | 69 (89.6%) | 77 |
 | Blind set, 80, written by a separate AI agent that had not seen the code | 71 (88.8%) | 80 |
 | Second blind set, 100, written the same way, more slang and more opt-outs without the word STOP | 85 (85.0%) | 100 |
+| Third blind set, 100, written the same way | 89 (89.0%); 92 with Claude Sonnet 5.6 on | 100 |
 
-**Expect about 85% on new customers, not 100%.** The last column is on conversations we had already seen and fixed. The rules were written after reading the client pack, so its score says little about new phrasing.
+**Expect about 90% on new customers, not 100%.** That is the first-run score on the newest set: 89 with rules only, 92 with the LLM on. With 100 conversations the true figure could be about 6 points either way. The last column is on conversations we had already seen and fixed. The rules were written after reading the client pack, so its score says little about new phrasing.
 
 ## Cost per rescue
-The console shows the measured cost. Rules answer most messages for free. One full eval run with Claude Sonnet 5.6 at medium effort (all four sets, 557 conversations) made 23 calls and cost ₹9.02: about ₹0.39 a call and ₹0.05 per rescue. All 557 ended correctly, but we had already seen and fixed those conversations, so this shows that the LLM path works, not how accurate it is on new ones. WhatsApp fees are not included: set `CHANNEL_COST_INR`.
+The console shows the measured cost. Rules answer most messages for free. One full eval run with Claude Sonnet 5.6 at medium effort (the first four sets, 557 conversations) made 23 calls and cost ₹9.02: about ₹0.39 a call and ₹0.05 per rescue. All 557 ended correctly, but we had already seen and fixed those conversations, so this shows that the LLM path works, not how accurate it is on new ones. WhatsApp fees are not included: set `CHANNEL_COST_INR`.
 
 The default is Claude Sonnet 5.6 at medium effort; change it with `LLM_MODEL` and `LLM_EFFORT`, and update the two price settings with it. If you switch to Claude Opus 5.6, clear it with Dellivery's legal team first: Anthropic requires 30-day retention of requests for that model.
 

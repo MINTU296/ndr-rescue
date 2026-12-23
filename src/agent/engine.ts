@@ -163,7 +163,7 @@ class Turn {
 
     // 1. Address first, and locally, so that no address reaches the date parser or the LLM.
     const addressAsk = ['address', 'house', 'landmark', 'pincode'].includes(st.ask) || (st.ask === 'open' && st.collecting) || (st.ask === 'confirm' && d.line1 !== undefined);
-    let probe = understandRules(text, this.now);
+    let probe = understandRules(text, this.now, st.draft.date ?? null);
     if (probe.flags.has('stop')) return this.optOut();
     if (c.status === 'human') return []; // a person from the desk has this chat
     const quiet = probe.flags.size === 0 && !probe.yes && !probe.no && !probe.date && !probe.slot;
@@ -171,7 +171,7 @@ class Turn {
     const mayHoldAddress = addressAsk || probe.flags.has('address_bad') || (looksLikeAddress(text) && /(?<!\d)\d{6}(?!\d)/.test(text));
     const a = mayHoldAddress ? parseAddress(text, { force }) : null;
     const gotAddress = Boolean(a && (a.line1 || a.landmark));
-    let n = gotAddress ? understandRules(a!.rest, this.now) : probe;
+    let n = gotAddress ? understandRules(a!.rest, this.now, st.draft.date ?? null) : probe;
     if (gotAddress) for (const f of ['pin_same', 'no_landmark'] as const) if (probe.flags.has(f)) n.flags.add(f);
 
     // 2. The LLM only sees masked text, and only when the local rules are unsure.
