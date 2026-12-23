@@ -17,6 +17,7 @@ export async function boot(faults = {}) {
   engine.clock.now = () => t.now;
   tms.setNow(() => t.now);
   const server: Server = createApp().listen(0);
+  server.keepAliveTimeout = 120_000; // as in src/server.ts
   await new Promise((r) => server.once('listening', r));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const post = async (p: string, b: unknown) => { const r = await fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }); return { status: r.status, body: (await r.json()) as any }; };

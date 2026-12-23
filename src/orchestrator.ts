@@ -1,7 +1,7 @@
 import { config } from './config.ts';
-import { addEvent, all, get, isSuppressed, run, saveTenant, upsertShipment } from './db.ts';
+import { addEvent, all, get, isSuppressed, run, saveSetting, saveTenant, setting, tx, upsertShipment } from './db.ts';
 import { log } from './log.ts';
-import { clock, giveUp, onSettled, remind, startConversation } from './agent/engine.ts';
+import { clock, giveUp, remind, startConversation, supersede, tellSettled } from './agent/engine.ts';
 import { clientFor, settlePending, withLock } from './agent/writeback.ts';
 import { istNow } from './nlu/when.ts';
 import { TmsClient, type Ndr } from './tms/client.ts';
@@ -12,6 +12,10 @@ export const isQuiet = (now: number) => {
   const h = istNow(now).getUTCHours(), { quietStart: s, quietEnd: e } = config;
   return s === e ? false : s > e ? h >= s || h < e : h >= s && h < e;
 };
+
+/** The switch in the console wins over AUTO_OUTREACH, and survives a restart. */
+export const outreachOn = () => { const s = setting('auto_outreach'); return s === undefined ? config.autoOutreach : s === '1'; };
+export const setOutreach = (on: boolean) => { saveSetting('auto_outreach', on ? '1' : '0'); log.info('outreach_switched', { on }); };
 
 export function initPilot() {
   if (!config.tmsApiKey) return;
@@ -54,19 +58,19 @@ export async function contact(tenant: string, awb: string) {
     const done = (v: string) => run('UPDATE shipments SET outreach=? WHERE tenant=? AND awb=?', v, tenant, awb);
     if (isSuppressed(tenant, s.phone_hash)) { done('suppressed'); addEvent(tenant, awb, null, 'not_contacted', { why: 'customer has opted out' }); return null; }
     // One extra read per customer: never message someone who opted out elsewhere or is already booked.
-    const ship = await clientFor(tenant).getShipment(awb, true);
+    const ship = await clientFor(tenant).getShipment(awb, 'background');
     if (ship.opted_out) { done('suppressed'); addEvent(tenant, awb, null, 'not_contacted', { why: 'opted out in the TMS' }); return null; }
     if (ship.status !== 'NDR') { done('skipped'); addEvent(tenant, awb, null, 'not_contacted', { why: `TMS status is ${ship.status}` }); return null; }
-    const c = startConversation(tenant, JSON.parse(s.ndr) as Ndr, 'web', ship);
-    done('contacted');
-    return c;
+    if (!(await supersede(tenant, awb))) { done('contacted'); return null; }
+    return tx(() => { done('contacted'); return startConversation(tenant, JSON.parse(s.ndr) as Ndr, 'web', ship); }); // together, so a crash cannot greet twice
   });
 }
 
 /** Newest failures first, so fresh NDRs meet the 30-minute promise even while a backlog drains. */
 export async function outreach(limit = 5) {
-  if (!config.autoOutreach || !pilot.tenant || isQuiet(clock.now())) return;
+  if (!outreachOn() || !pilot.tenant || isQuiet(clock.now())) return;
   for (const s of all('SELECT awb FROM shipments WHERE tenant=? AND outreach=? ORDER BY attempted_at DESC LIMIT ?', pilot.tenant, 'pending', limit)) {
+    if (!outreachOn()) return; // switched off while this batch was running
     try { await contact(pilot.tenant, s.awb); } catch (e) { log.warn('outreach_failed', { awb: s.awb, why: (e as Error).message }); }
   }
 }
@@ -81,7 +85,8 @@ export async function followUps(now = clock.now()) {
 }
 
 export async function drainOutbox() {
-  for (const s of await settlePending()) await onSettled(s);
+  await settlePending();
+  await tellSettled();
 }
 
 const loop = (name: string, ms: number, fn: () => Promise<unknown>) => {

@@ -1,16 +1,20 @@
-# Render blueprint. The free plan sleeps when idle and forgets its database on restart.
-# For the pilot (or before graders test it) switch to a paid plan and uncomment the disk.
+# Render blueprint: a small paid server with a disk, so it never sleeps and keeps its chats after a restart.
+# Prices when checked (23 Dec 2026): server $7 a month, disk $0.25 a month. Delete the service when judging is over.
 services:
   - type: web
     name: dellivery-ndr-rescue
     runtime: docker
-    plan: free
+    plan: 0.5c-512mb
+    region: singapore
     healthCheckPath: /healthz
-    # disk: { name: data, mountPath: /data, sizeGB: 1 }
+    disk:
+      name: data
+      mountPath: /data
+      sizeGB: 1
     envVars:
-      - { key: EVAL_HOOKS, value: "1" }
-      - { key: AUTO_OUTREACH, value: "1" }
+      - { key: EVAL_HOOKS, value: "1" }     # the judges' automated tests need this
+      - { key: AUTO_OUTREACH, value: "0" }  # starting value; switch it on in the console under "Not contacted"
       - { key: APP_SECRET, generateValue: true }
       - { key: OPS_PASSWORD, generateValue: true }
-      - { key: TMS_API_KEY, sync: false }
+      - { key: TMS_API_KEY, sync: false }        # Render asks for these two when you deploy
       - { key: ANTHROPIC_API_KEY, sync: false }

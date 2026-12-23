@@ -1,6 +1,8 @@
-// Sliding-window limiter, one per TMS key. Interactive calls (a customer is waiting) go ahead of
-// background ones (feed polling, outreach checks), and background can never use the last `reserve` slots.
-type Waiter = { bg: boolean; go: () => void };
+// Sliding-window limiter, one per TMS key. Confirmed bookings go first, then other calls a customer is waiting
+// for, then background ones (feed polling, outreach checks), which can never use the last `reserve` slots.
+export type Priority = 'write' | 'customer' | 'background';
+const RANK: Record<Priority, number> = { write: 0, customer: 1, background: 2 };
+type Waiter = { rank: number; go: () => void };
 
 export class RateLimiter {
   private stamps: number[] = [];
@@ -17,15 +19,12 @@ export class RateLimiter {
     this.reserve = reserve;
   }
 
-  acquire(background = false): Promise<void> {
+  acquire(priority: Priority = 'customer'): Promise<void> {
     return new Promise((resolve) => {
-      const w = { bg: background, go: resolve };
-      if (background) this.queue.push(w);
-      else {
-        const i = this.queue.findIndex((q) => q.bg);
-        if (i === -1) this.queue.push(w);
-        else this.queue.splice(i, 0, w);
-      }
+      const w = { rank: RANK[priority], go: resolve };
+      const i = this.queue.findIndex((q) => q.rank > w.rank);
+      if (i === -1) this.queue.push(w);
+      else this.queue.splice(i, 0, w);
       this.drain();
     });
   }
@@ -42,7 +41,7 @@ export class RateLimiter {
       if (!head) return;
       const now = Date.now();
       this.stamps = this.stamps.filter((t) => now - t < this.windowMs);
-      const cap = head.bg ? this.max - this.reserve : this.max;
+      const cap = head.rank === RANK.background ? this.max - this.reserve : this.max;
       let wait = this.pausedUntil - now;
       if (this.stamps.length >= cap) {
         const freeAt = this.stamps[this.stamps.length - cap]! + this.windowMs;

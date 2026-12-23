@@ -1,19 +1,47 @@
 import { all, get } from '../db.ts';
 import { config } from '../config.ts';
 
-/** Eval conversations are kept out of the numbers. "Rescued" = a new delivery is booked in the TMS, not yet delivered. */
-export function metrics() {
-  const W = `channel = 'web' AND contacted_at IS NOT NULL`;
-  const r = get(`SELECT COUNT(*) AS contacted, SUM(last_customer_at IS NOT NULL) AS replied, SUM(status = 'resolved' OR status = 'opted_out') AS resolved,
-    SUM(outcome = 'reattempt') AS rescued, SUM(outcome = 'rto') AS rto, SUM(status = 'opted_out') AS opted_out, SUM(status IN ('needs_ops','human')) AS with_desk,
-    SUM(cost_inr) AS llm_inr, SUM(llm_calls) AS llm_calls FROM conversations WHERE ${W}`)!;
-  const mins = all(`SELECT (resolved_at - contacted_at) / 60000.0 AS m FROM conversations WHERE ${W} AND resolved_at IS NOT NULL AND outcome IN ('reattempt','rto') ORDER BY m`).map((x) => x.m as number);
-  const contacted = r.contacted ?? 0, rescued = r.rescued ?? 0;
-  const cost = (r.llm_inr ?? 0) + contacted * config.channelCostInr;
+/** Which chats a number is about. Test-hook chats are always left out. */
+export type Scope = { since?: number; brand?: string };
+const where = (s: Scope): [string, unknown[]] => {
+  const w = [`c.channel = 'web'`, 'c.contacted_at IS NOT NULL'], p: unknown[] = [];
+  if (s.since) { w.push('c.contacted_at >= ?'); p.push(s.since); }
+  if (s.brand) { w.push('c.brand = ?'); p.push(s.brand); }
+  return [w.join(' AND '), p];
+};
+const COUNTS = `COUNT(*) AS contacted, COALESCE(SUM(c.last_customer_at IS NOT NULL),0) AS replied, COALESCE(SUM(c.status IN ('resolved','opted_out')),0) AS resolved,
+  COALESCE(SUM(c.outcome = 'reattempt'),0) AS rescued, COALESCE(SUM(c.outcome = 'rto'),0) AS rto, COALESCE(SUM(c.status = 'opted_out'),0) AS opted_out, COALESCE(SUM(c.status IN ('needs_ops','human')),0) AS with_desk`;
+const median = (x: number[]) => (x.length ? x[Math.floor((x.length - 1) / 2)]! : null);
+export const CONTACT_TARGET_MIN = 30;
+
+/** "Rescued" = a new delivery is booked in the TMS, not yet delivered. */
+export function metrics(scope: Scope = {}, tenant = '') {
+  const [W, p] = where(scope);
+  const r = get(`SELECT ${COUNTS}, SUM(c.cost_inr) AS llm_inr, SUM(c.llm_calls) AS llm_calls FROM conversations c WHERE ${W}`, ...p)!;
+  const mins = all(`SELECT (c.resolved_at - c.contacted_at) / 60000.0 AS m FROM conversations c WHERE ${W} AND c.resolved_at IS NOT NULL AND c.outcome IN ('reattempt','rto') ORDER BY m`, ...p).map((x) => x.m as number);
+  const cost = (r.llm_inr ?? 0) + r.contacted * config.channelCostInr;
   return {
-    contacted, replied: r.replied ?? 0, resolved: r.resolved ?? 0, rescued, rto: r.rto ?? 0, opted_out: r.opted_out ?? 0, with_desk: r.with_desk ?? 0,
-    rescued_pct: contacted ? (100 * rescued) / contacted : null, median_minutes: mins.length ? mins[Math.floor((mins.length - 1) / 2)]! : null,
-    cost_inr: cost, cost_per_rescue_inr: rescued ? cost / rescued : null, llm_calls: r.llm_calls ?? 0,
-    waiting: get(`SELECT COUNT(*) AS n FROM shipments WHERE outreach = 'pending'`)!.n,
+    contacted: r.contacted, replied: r.replied, resolved: r.resolved, rescued: r.rescued, rto: r.rto, opted_out: r.opted_out, with_desk: r.with_desk,
+    rescued_pct: r.contacted ? (100 * r.rescued) / r.contacted : null, median_minutes: median(mins),
+    cost_inr: cost, cost_per_rescue_inr: r.rescued ? cost / r.rescued : null, llm_calls: r.llm_calls ?? 0,
+    waiting: get(`SELECT COUNT(*) AS n FROM shipments WHERE tenant = ? AND outreach = 'pending'`, tenant)!.n,
+  };
+}
+
+/** Everything the Performance page shows, for one slice. */
+export function report(scope: Scope, tenant: string) {
+  const [W, p] = where(scope);
+  const J = 'FROM conversations c JOIN shipments s ON s.tenant = c.tenant AND s.awb = c.awb';
+  // A later failed attempt moves attempted_at past our first message; those pairs say nothing about speed.
+  const speed = all(`SELECT (c.contacted_at - unixepoch(s.attempted_at) * 1000) / 60000.0 AS m ${J} WHERE ${W} AND m >= 0 ORDER BY m`, ...p).map((x) => x.m as number);
+  const by = (col: 'reason' | 'brand' | 'lang') => all(`SELECT c.${col} AS name, ${COUNTS} FROM conversations c WHERE ${W} GROUP BY 1 ORDER BY contacted DESC, name`, ...p);
+  const m = metrics(scope, tenant);
+  return {
+    ...m,
+    contact_median_minutes: median(speed), contacted_in_time_pct: speed.length ? (100 * speed.filter((x) => x <= CONTACT_TARGET_MIN).length) / speed.length : null,
+    freight_inr: m.rescued * config.rtoCostInr, rto_cost_inr: config.rtoCostInr,
+    order_value_inr: get(`SELECT COALESCE(SUM(json_extract(s.ndr, '$.cod_amount')),0) AS v ${J} WHERE ${W} AND c.outcome = 'reattempt'`, ...p)!.v,
+    by: { reason: by('reason'), brand: by('brand'), lang: by('lang') },
+    handoffs: all(`SELECT json_extract(e.detail, '$.why') AS why, COUNT(DISTINCT e.conv) AS n FROM events e JOIN conversations c ON c.id = e.conv WHERE e.type = 'handed_to_ops' AND ${W} GROUP BY 1 ORDER BY n DESC, why LIMIT 8`, ...p),
   };
 }

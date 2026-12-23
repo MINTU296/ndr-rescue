@@ -27,6 +27,7 @@ test('the LLM is asked only when rules are unsure, sees masked text, and its ans
     await w.send(c.conversation_id, 'tomorrow evening'); assert.equal(prompts.length, 0);
     const ndr2 = w.tms.addNdr({ language: 'en' }); const c2 = await w.start(ndr2.awb);
     const r = await w.send(c2.conversation_id, 'once Meenal gets back from her shift, ring 9000012345');
+    const sent = JSON.parse(prompts[0]!); assert.equal(sent.model, 'claude-sonnet-5-6'); assert.equal(sent.output_config.effort, 'medium');
     assert.equal(prompts.length, 1); assert.doesNotMatch(prompts[0]!, /Meenal|9000012345/);
     assert.match(r.join(), /Wednesday, 23 Dec, evening/); assert.equal(w.tms.shipments.get(ndr2.awb).next_attempt, null);
     fail = true;

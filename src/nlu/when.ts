@@ -30,9 +30,9 @@ type Mention = { kind: 'date' | 'slot'; value: string; start: number; end: numbe
 const DAY_WORDS: [RegExp, number][] = [
   [words(['narson', 'tarson', 'narso', 'tarso', 'नरसों', 'तरसों'], 'gu'), 3],
   [words(['day after tomorrow', 'day after tmrw', 'day after tmr', 'day after tom', 'dayafter tomorrow', 'day after', 'parso', 'parson', 'parsoo', 'parsu', 'परसों',
-    'நாளை மறுநாள்', 'நாளைமறுநாள்', 'நாளை மறு நாள்', 'நாளன்னைக்கு', 'நாளன்று', 'naalai marunaal', 'nalai marunal', 'naalanaikku', 'nalannaiku'], 'gu'), 2],
-  [words(['tomorrow', 'tommorow', 'tommorrow', 'tomorow', 'tmrw', 'tmr', 'tmrow', 'tomo', '2moro', '2morrow', 'kal', 'कल', 'நாளை', 'நாளைக்கு', 'naalai', 'nalai', 'naalaiku', 'nalaiku', 'nalaikku', 'naalaikku', 'nalaki', 'naalaki', 'nalikku', 'naliku'], 'gu'), 1],
-  [words(['today', 'tonight', 'aaj', 'aj', 'आज', 'இன்று', 'இன்னைக்கு', 'இன்றைக்கு', 'innaiku', 'innaikku', 'indru'], 'gu'), 0],
+    'நாளை மறுநாள்', 'நாளைமறுநாள்', 'நாளை மறு நாள்', 'நாளன்னைக்கு', 'நாளன்னைக்கே', 'நாளன்று', 'naalai marunaal', 'nalai marunal', 'naalanaikku', 'nalannaiku'], 'gu'), 2],
+  [words(['tomorrow', 'tommorow', 'tommorrow', 'tomorow', 'tmrw', 'tmr', 'tmrow', 'tomo', '2moro', '2morrow', 'kal', 'कल', 'நாளை', 'நாளைக்கு', 'நாளைக்கே', 'naalai', 'nalai', 'naalaiku', 'nalaiku', 'nalaikku', 'naalaikku', 'nalaki', 'naalaki', 'nalikku', 'naliku'], 'gu'), 1],
+  [words(['today', 'tonight', 'aaj', 'aj', 'आज', 'இன்று', 'இன்னைக்கு', 'இன்னைக்கே', 'இன்னிக்கு', 'இன்னிக்கே', 'இன்றைக்கு', 'இன்றைக்கே', 'இன்றே', 'innaiku', 'innaikku', 'indru'], 'gu'), 0],
 ];
 const NOW_DELIVER = /(?:(?:deliver|send|bring|come)\s+(?:it\s+)?(?:right\s+)?now|abhi\s+(?:bhej|aa\b|aao|deliver|la\b)|अभी\s+(?:भेज|आ|ला)|இப்போ\S*\s+(?:அனுப்|வா|கொண்டு))/gu;
 const WEEKDAYS: [RegExp, number][] = ([
@@ -54,7 +54,7 @@ const MONTHS: Record<string, number> = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5,
 const MON = 'jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|जनवरी|दिसंबर|दिसम्बर|ஜனவரி|டிசம்பர்';
 const D_MON = new RegExp(`(?<!\\d)(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:of\\s+)?(${MON})(?![a-z])`, 'gu');
 const MON_D = new RegExp(`(?<![a-z])(${MON})\\s*(\\d{1,2})(?:st|nd|rd|th)?(?!\\d)`, 'gu');
-const D_ONLY = /(?<!\d)(\d{1,2})(?:st|nd|rd|th|\s*(?:tareekh|tarikh|tareek|तारीख|தேதி|ஆம் தேதி|ம் தேதி))(?!\s*(?:floor|cross|main|street|road|lane|block|stage|phase|sector|avenue|manzil))(?![a-z\d])/gu;
+const D_ONLY = /(?<!\d)(\d{1,2})(?:st|nd|rd|th|\s*(?:ko|को)(?![\p{L}\p{M}])|\s*(?:tareekh|tarikh|tareek|तारीख|தேதி|ஆம் தேதி|ம் தேதி))(?!\s*(?:floor|cross|main|street|road|lane|block|stage|phase|sector|avenue|manzil))(?![a-z\d])/gu;
 const DMY = /(?<![\d/])(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{2,4}))?(?![\d/])/gu;
 
 const SLOT_WORDS: [RegExp, Slot][] = [
@@ -65,6 +65,9 @@ const SLOT_WORDS: [RegExp, Slot][] = [
 const TIME = /(?<![\d:/-])(after|before|by|till|around)?\s*(\d{1,2})(?:[:.](\d{2}))?(?:\s*(?:-|to|se|and|से)\s*(\d{1,2}))?\s*(am|pm|a\.m\.?|p\.m\.?|baje|bje|bajey|bajhe|o'?clock|बजे|மணி\S*|mani(?:ku|kku|ki)?(?![a-z]))(?:\s*(?:(ke baad|के बाद|baad|बाद|க்கு மேல்|க்கு பிறகு|பிறகு)|(se pehle|से पहले|tak|तक|க்குள்)))?/gu;
 const BARE_TIME = /\b(after|before|by|around|at|post)\s+(\d{1,2})(?![\d:]|\s*(?:days?|din|hours?|hrs?|weeks?|mins?|%|rs|\/|-))/gu;
 const BETWEEN = /\b(?:between|btw|from)\s+(\d{1,2})\s*(?:-|to|and|&)\s*(\d{1,2})(?!\d)\s*(am|pm)?/gu;
+// "10-11" and "1 to 2" are hours, not 10 November. "2-3 days" is neither.
+const HOURS = /(?<![\d/.:-])(\d{1,2})\s*(?:-|to|se|से)\s*(\d{1,2})(?![\d/.:-]|\s*(?:days?|din|दिन|நாள்|weeks?|hours?|hrs?|ghante|floor|st\b|nd\b|rd\b|th\b))/gu;
+const CLOCK = /(?<![\d:/-])(\d{1,2}):([0-5]\d)(?![\d:])/gu;
 const GREETING = /(?:good|gud|gd|happy)\s*(?:morning|afternoon|evening|night|mrng)|शुभ\s*(?:प्रभात|संध्या|रात्रि)|காலை\s*வணக்கம்|மாலை\s*வணக்கம்/gu;
 export const FLEX = words(['anytime', 'any time', 'any slot', 'whole day', 'all day', 'full day', 'kabhi bhi', 'kisi bhi time', 'kisi bhi samay', 'koi bhi time', 'pura din', 'poora din', 'din bhar',
   'कभी भी', 'किसी भी समय', 'पूरा दिन', 'दिन भर', 'எப்போது வேண்டுமானாலும்', 'எப்ப வேணும்னாலும்', 'எந்த நேரமும்', 'eppo venumnalum']);
@@ -99,6 +102,7 @@ export type When = { date: string | null; slot: Slot | null; far: boolean; flexi
 
 export function parseWhen(raw: string, now: number): When {
   let t = norm(raw).replace(GREETING, (m) => ' '.repeat(m.length))
+    .replace(/\bnot before\b/g, 'after     ')
     .replace(/\bno (?:problem|issue|issues|worries)\b/g, (m) => ' '.repeat(m.length));
   const found: Mention[] = [];
   const taken = (s: number, e: number) => found.some((m) => s < m.end && e > m.start);
@@ -122,6 +126,11 @@ export function parseWhen(raw: string, now: number): When {
     if (!/^[ap]/.test(mer)) mer = /subah|सुबह|காலை|morning/.test(t) ? 'am' : undefined;
     add('slot', hourToSlot(Number(m[2]), mer, before), m);
   }
+  for (const m of t.matchAll(HOURS)) {
+    const a = Number(m[1]), b = Number(m[2]), gap = (b - a + 12) % 12;
+    if (a >= 1 && a <= 12 && b >= 1 && b <= 12 && gap >= 1 && gap <= 4) add('slot', hourToSlot(a, /subah|सुबह|காலை|morning/.test(t) ? 'am' : undefined, false), m);
+  }
+  for (const m of t.matchAll(CLOCK)) add('slot', hourToSlot(Number(m[1]), undefined, /\b(?:before|by|till)\s+$/.test(t.slice(0, m.index))), m);
   for (const [re, d] of WEEKDAYS) for (const m of t.matchAll(re)) add('date', resolveWeekday(d, now), m);
   for (const m of t.matchAll(D_MON)) add('date', resolveDayOfMonth(Number(m[1]), MONTHS[m[2]!.slice(0, 3)] ?? MONTHS[m[2]!] ?? null, now), m);
   for (const m of t.matchAll(MON_D)) add('date', resolveDayOfMonth(Number(m[2]), MONTHS[m[1]!.slice(0, 3)] ?? MONTHS[m[1]!] ?? null, now), m);

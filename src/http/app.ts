@@ -3,14 +3,16 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import { fileURLToPath } from 'node:url';
 import { BrandSchema, brandConfig, saveBrand } from '../brands.ts';
 import { config } from '../config.ts';
-import { all, get, loadNdr, run, saveTenant, upsertShipment } from '../db.ts';
-import { handleCustomer, loadConv, messagesOf, opsMessage, opsWrite, release, startConversation, takeOver } from '../agent/engine.ts';
-import { soundsLikePromise } from '../agent/templates.ts';
+import { addEvent, all, get, loadNdr, run, saveTenant, upsertShipment } from '../db.ts';
+import { chips } from '../agent/chips.ts';
+import { clock, handleCustomer, loadConv, messagesOf, opsMessage, opsOptOut, opsWrite, release, startConversation, takeOver, type Conv } from '../agent/engine.ts';
+import { day, days, say, soundsLikePromise, when } from '../agent/templates.ts';
 import { clientFor, withLock } from '../agent/writeback.ts';
 import { log } from '../log.ts';
-import { contact, onWebhook, pilot, webhookSecret } from '../orchestrator.ts';
-import { TmsClient, TmsError } from '../tms/client.ts';
-import { metrics } from './metrics.ts';
+import { checkDate, isoDay, openDays } from '../nlu/when.ts';
+import { contact, isQuiet, onWebhook, outreachOn, pilot, setOutreach, webhookSecret } from '../orchestrator.ts';
+import { TmsClient, TmsError, type Ndr, type Slot } from '../tms/client.ts';
+import { metrics, report, type Scope } from './metrics.ts';
 
 const pub = fileURLToPath(new URL('../../public/', import.meta.url));
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
@@ -62,18 +64,27 @@ export function createApp() {
   const byToken = (q: Request, r: Response) => {
     const c = get('SELECT id FROM conversations WHERE token = ?', str(q.params.token));
     if (!c) { r.status(404).json({ error: 'This chat link is not valid.' }); return null; }
-    return loadConv(c.id)!;
+    const conv = loadConv(c.id)!;
+    if (conv.outcome !== 'superseded') return conv;
+    // The parcel failed again and has a new chat. The customer's old link keeps working and opens that one.
+    const next = get(`SELECT id FROM conversations WHERE tenant=? AND awb=? AND channel='web' ORDER BY created_at DESC, rowid DESC LIMIT 1`, conv.tenant, conv.awb);
+    return loadConv(next!.id)!;
   };
   app.get('/c/:token', (_q, r) => r.sendFile('chat.html', { root: pub }));
   app.get('/api/chat/:token', (q, r) => {
     const c = byToken(q, r);
-    if (c) r.json({ brand: c.brand, closed: c.status === 'opted_out', messages: messagesOf(c.id).map((m) => ({ id: m.id, from: m.role === 'customer' ? 'me' : 'them', text: m.text, at: m.at })) });
+    if (!c) return;
+    const n = loadNdr(c.tenant, c.awb)!, b = c.st.booked;
+    r.json({ brand: c.brand, closed: c.status === 'opted_out', lang: c.lang, chips: chips(c, clock.now()), person: c.status === 'human',
+      order: { item: n.items.map((i) => i.name).join(', '), amount: n.cod_amount, booked: b ? when(c.lang, b.date, b.slot) : null, returning: c.st.rtoDone },
+      messages: messagesOf(c.id).map((m) => ({ id: m.id, from: m.role === 'customer' ? 'me' : 'them', text: m.text, at: m.at })) });
   });
   app.post('/api/chat/:token', async (q, r) => {
     const c = byToken(q, r);
     if (!c) return;
     const now = Date.now(), h = (chatHits.get(c.id) ?? []).filter((t) => now - t < 60_000);
     if (h.length >= 20) return void r.status(429).json({ error: 'Too many messages. Please wait a minute.' });
+    if (chatHits.size > 5000) for (const [k, t] of chatHits) if (now - t.at(-1)! > 60_000) chatHits.delete(k);
     chatHits.set(c.id, [...h, now]);
     const text = str(q.body?.text).trim();
     if (!text) return void r.status(400).json({ error: 'Write a message first.' });
@@ -92,51 +103,111 @@ export function createApp() {
 
   // ---------- Ops console ----------
   const session = () => createHmac('sha256', config.appSecret).update(`ops:${config.opsPassword}:${new Date().toISOString().slice(0, 10)}`).digest('hex');
-  let fails: number[] = [];
+  const fails = new Map<string, number[]>(); // per address, so one attacker cannot lock the desk out
   app.get('/', (_q, r) => r.redirect('/ops'));
   app.get('/ops', (_q, r) => r.sendFile('ops.html', { root: pub }));
   app.use('/static', express.static(pub, { index: false }));
   app.post('/api/ops/login', (q, r) => {
-    fails = fails.filter((t) => Date.now() - t < 60_000);
-    if (fails.length >= 10) return void r.status(429).json({ error: 'Too many attempts. Wait a minute.' });
-    if (!eq(str(q.body?.password), config.opsPassword)) { fails.push(Date.now()); return void r.status(401).json({ error: 'Wrong password.' }); }
+    const now = Date.now(), ip = q.ip ?? '';
+    for (const [k, t] of fails) if (now - t.at(-1)! > 60_000) fails.delete(k);
+    const mine = (fails.get(ip) ?? []).filter((t) => now - t < 60_000);
+    if (mine.length >= 10) return void r.status(429).json({ error: 'Too many attempts. Wait a minute.' });
+    if (!eq(str(q.body?.password), config.opsPassword)) { fails.set(ip, [...mine, now]); return void r.status(401).json({ error: 'Wrong password.' }); }
     r.cookie('ops', session(), { httpOnly: true, sameSite: 'strict', secure: q.secure, maxAge: 24 * 3600_000 }).json({ ok: true });
   });
+  app.post('/api/ops/logout', (_q, r) => { r.clearCookie('ops').json({ ok: true }); });
   const ops = express.Router();
   ops.use((q, r, next) => {
     const m = /(?:^|;\s*)ops=([a-f0-9]+)/.exec(q.headers.cookie ?? '');
     if (!m || !eq(m[1]!, session())) return void r.status(401).json({ error: 'Please sign in.' });
     next();
   });
-  ops.get('/metrics', (_q, r) => r.json({ ...metrics(), pilot: { on: Boolean(pilot.tenant), auto: config.autoOutreach, last_sync: pilot.lastSync, error: pilot.lastError }, brands: all('SELECT DISTINCT brand FROM shipments ORDER BY brand').map((b) => b.brand) }));
+  const scope = (q: Request): Scope => {
+    const n = Number(str(q.query.days)), midnight = Date.parse(isoDay(clock.now()) + 'T00:00:00+05:30');
+    return { since: Number.isInteger(n) && n > 0 && n <= 365 ? midnight - (n - 1) * 86400_000 : undefined, brand: str(q.query.brand) || undefined };
+  };
+  ops.get('/metrics', (_q, r) => r.json({
+    ...metrics({}, pilot.tenant), quiet: isQuiet(clock.now()), quiet_hours: [config.quietStart, config.quietEnd],
+    pilot: { on: Boolean(pilot.tenant), auto: outreachOn(), last_sync: pilot.lastSync, error: pilot.lastError, total: pilot.total, seen: get('SELECT COUNT(*) AS n FROM shipments WHERE tenant = ?', pilot.tenant)!.n },
+    brands: all('SELECT DISTINCT brand FROM shipments ORDER BY brand').map((b) => b.brand),
+  }));
+  ops.get('/report', (q, r) => r.json(report(scope(q), pilot.tenant)));
+  ops.post('/outreach', (q, r) => {
+    if (typeof q.body?.on !== 'boolean') return void r.status(400).json({ error: 'Say on or off.' });
+    if (q.body.on && !pilot.tenant) return void r.status(409).json({ error: 'Set TMS_API_KEY first. Without it there is nobody to contact.' });
+    setOutreach(q.body.on); r.json({ ok: true });
+  });
+
+  // The work queue. "desk" is what a person must handle, longest wait first.
+  const VIEWS: Record<string, string> = { desk: "c.status IN ('needs_ops','human')", agent: "c.status IN ('active','waiting_tms')", done: "c.status IN ('resolved','closed','opted_out')" };
+  const search = (q: Request): [string, unknown[]] => {
+    const w = ['1=1'], p: unknown[] = [];
+    for (const k of ['reason', 'brand', 'lang', 'channel'] as const) { const v = str(q.query[k]); if (v) { w.push(`c.${k} = ?`); p.push(v); } }
+    const s = str(q.query.q).trim().replace(/[\\%_]/g, '\\$&');
+    if (s) { w.push(`(c.awb LIKE ? ESCAPE '\\' OR s.customer_name LIKE ? ESCAPE '\\')`); p.push(`%${s}%`, `%${s}%`); }
+    return [w.join(' AND '), p];
+  };
+  const FROM = 'FROM conversations c JOIN shipments s ON s.tenant = c.tenant AND s.awb = c.awb';
+  // Since when the customer has been waiting for a person.
+  const SINCE = "COALESCE((SELECT MAX(e.at) FROM events e WHERE e.tenant = c.tenant AND e.awb = c.awb AND e.conv = c.id AND e.type = 'handed_to_ops'), c.updated_at)";
   ops.get('/conversations', (q, r) => {
-    const w: string[] = [], p: unknown[] = [];
-    for (const k of ['status', 'reason', 'brand', 'lang', 'channel'] as const) { const v = str(q.query[k]); if (v) { w.push(`c.${k} = ?`); p.push(v); } }
-    const s = str(q.query.q).trim();
-    if (s) { w.push('(c.awb LIKE ? OR s.customer_name LIKE ?)'); p.push(`%${s}%`, `%${s}%`); }
-    r.json(all(`SELECT c.id, c.awb, c.brand, c.reason, c.status, c.lang, c.channel, c.outcome, c.needs_ops, c.updated_at, c.contacted_at, c.resolved_at, s.customer_name,
+    const [W, p] = search(q), v = str(q.query.view), view = VIEWS[v] ?? '1=1';
+    const counts = get(`SELECT COUNT(*) AS every, ${Object.entries(VIEWS).map(([k, x]) => `COALESCE(SUM(${x}),0) AS ${k}`).join(', ')} ${FROM} WHERE ${W}`, ...p);
+    r.json({ counts, rows: all(`SELECT c.id, c.awb, c.brand, c.reason, c.status, c.lang, c.channel, c.outcome, c.needs_ops, c.updated_at, s.customer_name, ${SINCE} AS since,
       (SELECT text FROM messages m WHERE m.conv = c.id ORDER BY m.id DESC LIMIT 1) AS last_text, (SELECT role FROM messages m WHERE m.conv = c.id ORDER BY m.id DESC LIMIT 1) AS last_role
-      FROM conversations c JOIN shipments s ON s.tenant = c.tenant AND s.awb = c.awb ${w.length ? 'WHERE ' + w.join(' AND ') : ''}
-      ORDER BY c.status = 'needs_ops' DESC, c.updated_at DESC LIMIT 200`, ...p));
+      ${FROM} WHERE ${W} AND ${view} ORDER BY ${v === 'desk' ? 'since' : 'c.updated_at DESC'}, c.rowid LIMIT 200`, ...p) });
+  });
+  /** For brands and finance. No phone numbers or addresses. A leading quote stops a spreadsheet from running a cell as a formula. */
+  ops.get('/export.csv', (q, r) => {
+    const [W, p] = search(q), cell = (v: unknown) => { const t = String(v ?? ''); return '"' + (/^[=+\-@\t\r]/.test(t) ? "'" + t : t).replaceAll('"', '""') + '"'; };
+    const at = (t: number | null) => (t ? new Date(t + 5.5 * 3600_000).toISOString().slice(0, 16).replace('T', ' ') : '');
+    const rows = all(`SELECT c.awb, c.brand, c.reason, c.lang, c.status, c.outcome, c.needs_ops, c.contacted_at, c.resolved_at, c.state, c.cost_inr, json_extract(s.ndr, '$.cod_amount') AS amount ${FROM} WHERE ${W} AND ${VIEWS[str(q.query.view)] ?? '1=1'} ORDER BY c.created_at DESC`, ...p);
+    const out = rows.map((x) => { const b = JSON.parse(x.state).booked; return [x.awb, x.brand, x.reason, x.lang, x.status, x.outcome, b?.date, b?.slot, x.amount, at(x.contacted_at), at(x.resolved_at), x.needs_ops, x.cost_inr.toFixed(2)].map(cell).join(','); });
+    r.type('text/csv').attachment(`ndr-chats-${isoDay(clock.now())}.csv`).send('\ufeff' + ['AWB,Brand,Reason,Language,Status,Outcome,Booked date,Booked slot,Order value INR,Contacted (IST),Resolved (IST),Waiting for desk because,AI cost INR', ...out].join('\r\n'));
   });
   ops.get('/waiting', (q, r) => {
-    const s = `%${str(q.query.q).trim()}%`;
-    r.json(all(`SELECT awb, brand, reason, customer_name, attempted_at FROM shipments WHERE tenant=? AND outreach='pending' AND (awb LIKE ? OR customer_name LIKE ?) ORDER BY attempted_at DESC LIMIT 50`, pilot.tenant, s, s));
+    const w = ['tenant = ?', "outreach = 'pending'"], p: unknown[] = [pilot.tenant];
+    for (const k of ['reason', 'brand'] as const) { const v = str(q.query[k]); if (v) { w.push(`${k} = ?`); p.push(v); } }
+    const s = str(q.query.q).trim().replace(/[\\%_]/g, '\\$&'), W = () => w.join(' AND ');
+    if (s) { w.push(`(awb LIKE ? ESCAPE '\\' OR customer_name LIKE ? ESCAPE '\\')`); p.push(`%${s}%`, `%${s}%`); }
+    const from = Math.max(0, Math.trunc(Number(str(q.query.offset))) || 0);
+    r.json({ total: get(`SELECT COUNT(*) AS n FROM shipments WHERE ${W()}`, ...p)!.n,
+      rows: all(`SELECT awb, brand, reason, customer_name, attempted_at, json_extract(ndr, '$.attempt_no') AS attempt_no, json_extract(ndr, '$.courier_remark') AS remark, json_extract(ndr, '$.cod_amount') AS amount, json_extract(ndr, '$.address.city') AS city FROM shipments WHERE ${W()} ORDER BY attempted_at DESC LIMIT 50 OFFSET ?`, ...p, from) });
   });
   ops.post('/contact/:awb', async (q, r) => {
+    if (isQuiet(clock.now()) && q.body?.force !== true) return void r.status(409).json({ code: 'QUIET', error: `It is between ${config.quietStart}:00 and ${config.quietEnd}:00, when we do not message customers.` });
     const c = await contact(pilot.tenant, str(q.params.awb));
     if (!c) return void r.status(409).json({ error: 'Not contacted: opted out, already booked, or already in a chat.' });
     r.json({ id: c.id });
   });
   const conv = (q: Request, r: Response) => { const c = loadConv(str(q.params.id)); if (!c) r.status(404).json({ error: 'Not found' }); return c; };
+  /** Every day and time the TMS would accept right now. */
+  const openSlots = () => openDays(clock.now()).map((d) => ({ date: d, label: day('en', d), slots: (['morning', 'afternoon', 'evening'] as Slot[]).filter((s) => !checkDate(d, s, clock.now())) }));
+  /** Ready answers for the desk, in the customer's language. */
+  const canned = (c: Conv) => [
+    ['Apologise', say(c.lang, 'sorry')], ['Ask day and time', say(c.lang, 'ask_when', { days: days(c.lang, openDays(clock.now())) })], ['Ask for the address', say(c.lang, 'ask_address')],
+    ['Online or cash?', say(c.lang, 'ask_payment')], ['Deliver or return?', say(c.lang, 'want_or_return')], ['No discounts', say(c.lang, 'no_promise')], ['Thank you', say(c.lang, 'bye')],
+  ].map(([label, text]) => ({ label, text }));
   ops.get('/conversations/:id', (q, r) => {
     const c = conv(q, r); if (!c) return;
-    const n = loadNdr(c.tenant, c.awb)!;
+    const n: Ndr = loadNdr(c.tenant, c.awb)!, d = c.st.draft;
+    // The failure report keeps the old address, so show the correction this chat saved.
+    const fixed = get(`SELECT body FROM writes WHERE conv = ? AND action = 'address' AND status = 'done' ORDER BY id DESC LIMIT 1`, c.id);
     r.json({
-      id: c.id, awb: c.awb, brand: c.brand, reason: c.reason, status: c.status, lang: c.lang, outcome: c.outcome, needs_ops: c.needs_ops, channel: c.channel, booked: c.st.booked, chat_url: `/c/${c.token}`,
-      customer: { name: n.customer.name, phone: maskPhone(n.customer.phone) }, address: n.address, amount: n.cod_amount, items: n.items, remark: n.courier_remark, attempt_no: n.attempt_no,
+      id: c.id, awb: c.awb, brand: c.brand, reason: c.reason, status: c.status, lang: c.lang, outcome: c.outcome, needs_ops: c.needs_ops, channel: c.channel, chat_url: `/c/${c.token}`,
+      booked: c.st.booked, returning: c.st.rtoDone, address_done: c.st.addressDone, prepaid_done: c.st.prepaidDone,
+      draft: { date: d.date, slot: d.slot, line1: d.line1, landmark: d.landmark, pincode: d.pincode, prepaid: d.prepaid, rto: d.rto, call_first: d.callFirst },
+      customer: { name: n.customer.name, phone: maskPhone(n.customer.phone) }, address: fixed ? { city: n.address.city, ...JSON.parse(fixed.body) } : n.address, amount: n.cod_amount, items: n.items, remark: n.courier_remark, attempt_no: n.attempt_no, attempted_at: n.attempted_at,
+      open_slots: openSlots(), canned: canned(c),
       messages: messagesOf(c.id), timeline: all('SELECT at, type, detail FROM events WHERE tenant=? AND awb=? ORDER BY id', c.tenant, c.awb).map((e) => ({ ...e, detail: JSON.parse(e.detail) })),
     });
+  });
+  /** The desk needs the number to call. Each look is written to the timeline. */
+  ops.post('/conversations/:id/phone', (q, r) => {
+    const c = conv(q, r); if (!c) return;
+    if (c.status === 'opted_out') return void r.status(409).json({ error: 'Customer opted out' });
+    addEvent(c.tenant, c.awb, c.id, 'phone_shown', {}, clock.now());
+    r.json({ phone: loadNdr(c.tenant, c.awb)!.customer.phone });
   });
   ops.get('/conversations/:id/tms', async (q, r) => { const c = conv(q, r); if (c) r.json(await clientFor(c.tenant).getShipment(c.awb)); });
   ops.post('/conversations/:id/takeover', async (q, r) => { const c = conv(q, r); if (!c) return; await takeOver(c.id); r.json({ ok: true }); });
@@ -150,10 +221,25 @@ export function createApp() {
   });
   ops.post('/conversations/:id/action', async (q, r) => {
     const c = conv(q, r); if (!c) return;
-    const { action, date, slot } = q.body ?? {};
-    if (action === 'reattempt' && /^\d{4}-\d\d-\d\d$/.test(str(date)) && ['morning', 'afternoon', 'evening'].includes(slot)) return void r.json({ result: await opsWrite(c.id, 'reattempt', { date, slot, note: 'Booked by the NDR desk.' }) });
-    if (action === 'rto') return void r.json({ result: await opsWrite(c.id, 'rto', { reason: 'Confirmed by the NDR desk' }) });
-    r.status(400).json({ error: 'Pick a valid date and time.' });
+    const b = q.body ?? {}, bad = (error: string) => void r.status(400).json({ error });
+    switch (b.action) {
+      case 'reattempt': {
+        const date = str(b.date), slot = str(b.slot) as Slot;
+        if (!openSlots().some((d) => d.date === date && d.slots.includes(slot))) return bad('Pick a day and time that is still open.');
+        return void r.json({ result: await opsWrite(c.id, 'reattempt', { date, slot, note: 'Booked by the NDR desk.' }) });
+      }
+      case 'address': {
+        const [line1, landmark, city, pincode] = [b.line1, b.landmark, b.city, b.pincode].map((x) => str(x).trim().slice(0, 200)) as [string, string, string, string];
+        if (line1.length < 5 || !city) return bad('Enter the house number and street, and the city.');
+        const pin = await clientFor(c.tenant).checkPincode(pincode);
+        if (!pin.serviceable) return bad(pin.valid ? `We do not deliver to ${pincode}.` : 'Enter a valid 6-digit pincode.');
+        return void r.json({ result: await opsWrite(c.id, 'address', { line1, landmark, city, pincode }) });
+      }
+      case 'prepaid': return void r.json({ result: await opsWrite(c.id, 'payment-mode', { mode: 'prepaid' }) });
+      case 'rto': return void r.json({ result: await opsWrite(c.id, 'rto', { reason: 'Confirmed by the NDR desk' }) });
+      case 'opt-out': await opsOptOut(c.id); return void r.json({ result: 'done' });
+      default: return bad('Unknown action.');
+    }
   });
   ops.get('/brands', (_q, r) => r.json(Object.fromEntries(all('SELECT DISTINCT brand FROM shipments ORDER BY brand').map((b) => [b.brand, brandConfig(b.brand)]))));
   ops.put('/brands/:name', (q, r) => {

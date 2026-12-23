@@ -78,7 +78,7 @@ export async function understandLlm(raw: string, asked: string, ndr: Ndr | null,
     const res = await client.beta.messages.create({
       model: config.llmModel, max_tokens: 4000, system: SYSTEM,
       betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
-      output_config: { effort: 'low', format: { type: 'json_schema', schema: SCHEMA as any } },
+      output_config: { effort: config.llmEffort, format: { type: 'json_schema', schema: SCHEMA as any } },
       messages: [{ role: 'user', content: `Today is ${day} ${today}. Last question asked: ${asked}.\n<message>${maskForLlm(raw, ndr).replace(/[<>]/g, ' ')}</message>` }],
     });
     const costInr = ((res.usage.input_tokens * config.llmInUsd + res.usage.output_tokens * config.llmOutUsd) / 1e6) * config.usdInr;

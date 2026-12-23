@@ -1,6 +1,6 @@
 # NDR rescue agent for Dellivery
 
-When a cash-on-delivery parcel cannot be delivered, this agent chats with the customer in English, Hindi, Hinglish or Tamil, fixes the problem, and writes the result to Dellivery's transport system (TMS). The NDR desk watches every chat and can take over.
+When a cash-on-delivery parcel cannot be delivered, this agent chats with the customer in English, Hindi, Hinglish or Tamil, fixes the problem, and writes the result to Dellivery's transport system (TMS). The NDR desk watches every chat, takes over when a person is needed, and can fix the delivery itself.
 
 [Discovery note](docs/discovery.md) · [Walkthrough prep](docs/walkthrough.md)
 
@@ -11,11 +11,23 @@ Needs Node 24 or newer. There is no build step.
 npm install
 npm run mock-tms                                  # terminal 1: a fake TMS that fails on purpose
 ```
-Then copy `.env.example` to `.env`, set `TMS_BASE_URL=http://127.0.0.1:8090`, `TMS_API_KEY=demo`, `AUTO_OUTREACH=1` and `OPS_PASSWORD`, and:
+Then copy `.env.example` to `.env`, set `TMS_BASE_URL=http://127.0.0.1:8090`, `TMS_API_KEY=demo`, and `OPS_PASSWORD`, and:
 ```
 npm run dev                                       # terminal 2: http://localhost:8080/ops
 ```
 For the real sandbox, leave `TMS_BASE_URL` alone and create a key with `POST /v1/sandbox/tenants`. The first sync of 2,000 events takes about two minutes because of the TMS rate limit.
+
+The agent messages nobody until you turn on automatic outreach on the console's "Not contacted" page. `AUTO_OUTREACH` only sets the starting value.
+
+## The two screens
+**Desk console, `/ops`**
+- **Chats:** the ones that need a person come first, longest wait on top. Open one to read it, take over, or fix it: book a delivery, correct the address (with a pincode check), send a payment link, return the order, or opt the customer out. Each fix goes through the same safe write-back as the agent.
+- **Not contacted:** every failed parcel without a chat, with search and filters. Starting a chat in quiet hours asks first.
+- **Performance:** rescues, speed of first contact against the 30-minute promise, reply rate, time to resolve, cost per rescue and return freight avoided, split by reason, brand and language.
+- **Brand rules:** tone, languages and allowed actions for each brand.
+- Phone numbers are hidden until someone asks, and each look is written to the timeline. `/api/ops/export.csv` has no phones or addresses.
+
+**Customer chat, `/c/<token>`:** works on a phone in all four languages. Tap replies cover the usual answers and are sent as ordinary text, so typing works the same way.
 
 ## How it works
 ```
@@ -37,6 +49,10 @@ TMS --poll / webhook--> orchestrator --> agent <--> customer chat (/c/<token>)
 
 **No double bookings.** The write and its idempotency key are saved before anything is sent. A lost response is retried with the same key. If the TMS stays down, the write waits in an outbox and the customer is told once it is saved. Before booking, the agent reads the shipment so it never overwrites the desk.
 
+**Survives a crash.** Each customer message is saved as "not answered" until its reply is saved, and each write as "not told" until the chat knows the result. After a restart both are picked up again, without a second booking or a second message.
+
+**Slow TMS.** A live customer waits at most about 12 seconds (`REPLY_CAP_SEC`), then hears "noted" and gets the result later. The test hooks wait up to 85 seconds instead, because they must answer after the write.
+
 **No promises.** The LLM only labels a message. Replies come from fixed templates, and the console blocks desk messages that offer refunds, discounts or free delivery.
 
 **Personal data.** Names, phones, emails, pincodes and address clauses are masked before the LLM sees a message. Addresses are parsed locally. Logs contain no message text. The app's own database does store chats and customer details, which the desk needs; TMS keys in it are encrypted.
@@ -50,7 +66,7 @@ The TMS sandbox gives every test NDR the same phone number. So in these test cha
 
 ## Tests and accuracy
 ```
-npm test                    # 31 tests, including lost responses and TMS outages
+npm test                    # 64 tests, including lost responses, TMS outages and crashes
 npm run eval                # scores conversations by the final state of a fake TMS
 npm run eval -- --faults    # same, with 10% errors and 30% of write responses lost
 npm run smoke               # plays customers against a running app and the real sandbox
@@ -64,32 +80,48 @@ Results with **local rules only, no LLM**:
 | Client pack, 300 | 297 (99.0%) | 300 |
 | Our own set, 77 | 69 (89.6%) | 77 |
 | Blind set, 80, written by a separate AI agent that had not seen the code | 71 (88.8%) | 80 |
+| Second blind set, 100, written the same way, more slang and more opt-outs without the word STOP | 85 (85.0%) | 100 |
 
-**Expect about 89% on new customers, not 100%.** The last column is on conversations we had already seen and fixed. The rules were written after reading the client pack, so its score says little about new phrasing.
+**Expect about 85% on new customers, not 100%.** The last column is on conversations we had already seen and fixed. The rules were written after reading the client pack, so its score says little about new phrasing.
 
 ## Cost per rescue
-The console shows the measured cost. Rules answer most messages for free; in our own and blind sets, 8 of 319 messages would go to the LLM.
+The console shows the measured cost. Rules answer most messages for free. One full eval run with Claude Sonnet 5.6 at medium effort (all four sets, 557 conversations) made 23 calls and cost ₹9.02: about ₹0.39 a call and ₹0.05 per rescue. All 557 ended correctly, but we had already seen and fixed those conversations, so this shows that the LLM path works, not how accurate it is on new ones. WhatsApp fees are not included: set `CHANNEL_COST_INR`.
 
-The LLM path is tested with a stub only, because no API key was available. As an estimate, at $4 and $20 per million tokens, ₹90 to the dollar, 900 tokens in and 250 out, one call costs about ₹0.8. Even if every message used the LLM and only a third of chats were rescued, that is about ₹5 per rescue, below the ₹10 limit. WhatsApp fees are not included: set `CHANNEL_COST_INR`.
-
-The default model, Claude Opus 5.6, requires the provider to keep requests for 30 days. Clear that with Dellivery's legal team, or set `LLM_MODEL`.
+The default is Claude Sonnet 5.6 at medium effort; change it with `LLM_MODEL` and `LLM_EFFORT`, and update the two price settings with it. If you switch to Claude Opus 5.6, clear it with Dellivery's legal team first: Anthropic requires 30-day retention of requests for that model.
 
 ## Deploy
-`Dockerfile` works anywhere. `render.yaml` is a Render blueprint: connect the repo, then fill in `TMS_API_KEY` and, if you want the LLM, `ANTHROPIC_API_KEY`. The free plan sleeps when idle and loses its database on restart, so use a paid plan with the disk before anyone tests it.
+`render.yaml` sets up one small paid server with a disk on Render (about $7.25 a month when checked in December 2026). The free plan sleeps when idle and loses its database, so do not use it for judging.
+
+1. Push this repo to GitHub.
+2. In Render: New, Blueprint, pick the repo. It asks for `TMS_API_KEY` and `ANTHROPIC_API_KEY`.
+3. When it is live, open `/healthz`. It should show `"eval_hooks":true` and `"llm":true`.
+4. Copy `OPS_PASSWORD` from the service's environment settings and sign in at `/ops`.
+5. Play six customers through it: `APP_URL=https://<your-app> npm run smoke`. This creates a sandbox key of its own.
+
+The `Dockerfile` runs anywhere. It takes over a disk that belongs to root, then runs the app as an ordinary user. Mount a disk at `/data` to keep the chats.
+
+The test hooks are open to anyone who has the URL, so set a spending limit on the Anthropic key.
 
 ## Requirements covered
-| | |
-|---|---|
-| M1 to M6 | Done |
-| G1 eval harness, cost per rescue | Done, cost with the LLM is an estimate until a key is set |
-| G2 settings per brand | Done, in `config/brands.json` and the console |
-| Bonus: pincode check | Done, before any address write |
-| Bonus: Hindi and Tamil script | Done |
-| Bonus: outbound voice call | Not built |
+| | Status | Where to look |
+|---|---|---|
+| M1 discovery note | Done | `docs/discovery.md` |
+| M2 TMS integration: retries, limits, pagination, idempotency | Done | `src/tms/`, `src/agent/writeback.ts`, `test/tms.test.ts` |
+| M3 conversation agent, four languages, one reminder | Done | `src/agent/`, `src/nlu/`, `test/agent.test.ts` |
+| M4 write-back and timeline | Done | Timeline in `/ops`, `test/recovery.test.ts` |
+| M5 ops console | Done | `/ops`, `test/console.test.ts` |
+| M6 safety: masking, no promises, STOP | Done | `src/nlu/llm.ts`, `src/agent/templates.ts`, `test/safety.test.ts` |
+| G1 eval harness, cost per rescue | Done | `eval/`, Performance in `/ops` |
+| G2 settings per brand | Done | `config/brands.json`, Brand rules in `/ops` |
+| Bonus: pincode check | Done | Before any address write, by the agent and the desk |
+| Bonus: Hindi and Tamil script | Done | `src/agent/templates.ts` |
+| Bonus: outbound voice call | Not built | |
 
 ## Known limits
 - One server only: SQLite and in-memory locks.
+- About 7 bookings a minute per TMS key: each needs at least 4 calls and the TMS allows 30 a minute. In a burst of 12 test conversations on one key, the last answers took about 60 seconds.
 - "Rescued" means booked, not delivered. The sandbox has no delivery result.
 - Webhook registration needs a public URL and has not been tested against the real TMS. Polling covers it.
 - Hindi and Tamil replies have not been checked by native speakers.
-- Console access is one shared password.
+- Console access is one shared password, so the timeline shows that the desk acted, not who.
+- Return freight avoided is an estimate: rescues times `RTO_COST_INR`.

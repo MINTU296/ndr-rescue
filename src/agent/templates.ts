@@ -196,6 +196,12 @@ const T = {
   opted_out: {
     en: () => 'You will not get any more messages from us. Thank you.', hinglish: () => 'Ab aapko humari taraf se koi message nahi aayega. Dhanyavaad.', hi: () => 'अब आपको हमारी ओर से कोई संदेश नहीं आएगा। धन्यवाद।', ta: () => 'இனி எங்களிடமிருந்து செய்திகள் வராது. நன்றி.',
   },
+  ask_stop: {
+    en: () => 'Should we stop sending you messages? Reply STOP and you will not hear from us again. If you still want the order, tell me a day and time.',
+    hinglish: () => 'Kya hum aapko message bhejna band kar dein? STOP likhein, phir koi message nahi aayega. Order chahiye toh din aur time batayein.',
+    hi: () => 'क्या हम आपको संदेश भेजना बंद कर दें? STOP लिखें, फिर कोई संदेश नहीं आएगा। ऑर्डर चाहिए तो दिन और समय बताएँ।',
+    ta: () => 'உங்களுக்கு செய்தி அனுப்புவதை நிறுத்தவா? STOP என்று அனுப்புங்கள், பிறகு எந்த செய்தியும் வராது. ஆர்டர் வேண்டுமென்றால் நாளும் நேரமும் சொல்லுங்கள்.',
+  },
   handoff: {
     en: () => 'I am passing this to our team. A person will reply to you here.', hinglish: () => 'Main yeh humari team ko de raha hoon. Koi vyakti aapko yahin reply karega.', hi: () => 'मैं यह हमारी टीम को दे रहा हूँ। कोई व्यक्ति आपको यहीं जवाब देगा।', ta: () => 'இதை எங்கள் குழுவிடம் ஒப்படைக்கிறேன். ஒருவர் உங்களுக்கு இங்கேயே பதில் அளிப்பார்.',
   },

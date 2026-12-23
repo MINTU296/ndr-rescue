@@ -9,7 +9,7 @@ if (config.dbPath !== ':memory:') mkdirSync(dirname(config.dbPath), { recursive:
 export const db = new DatabaseSync(config.dbPath);
 db.exec(`
 PRAGMA journal_mode = WAL;
-PRAGMA synchronous = NORMAL;
+PRAGMA synchronous = FULL; -- an idempotency key must survive a power cut once the write has been sent
 CREATE TABLE IF NOT EXISTS tenants (key_hash TEXT PRIMARY KEY, key_enc TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS shipments (
   tenant TEXT NOT NULL, awb TEXT NOT NULL, ndr_id TEXT NOT NULL, brand TEXT NOT NULL, reason TEXT NOT NULL,
@@ -38,7 +38,17 @@ CREATE TABLE IF NOT EXISTS writes (
 CREATE INDEX IF NOT EXISTS wr_awb ON writes(tenant, awb, id);
 CREATE TABLE IF NOT EXISTS opt_outs (tenant TEXT NOT NULL, phone_hash TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (tenant, phone_hash));
 CREATE TABLE IF NOT EXISTS brand_config (brand TEXT PRIMARY KEY, json TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `);
+// Columns added after the first release. Existing rows count as finished.
+const addColumn = (table: string, col: string, def: string) => {
+  if (!db.prepare(`SELECT 1 FROM pragma_table_info('${table}') WHERE name = ?`).get(col)) { db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`); return true; }
+  return false;
+};
+addColumn('messages', 'handled', 'INTEGER NOT NULL DEFAULT 1'); // 0 = a customer message the agent has not answered yet
+addColumn('writes', 'result', 'TEXT');
+if (addColumn('writes', 'told', 'INTEGER NOT NULL DEFAULT 1')) db.exec(`UPDATE writes SET told = 0 WHERE status = 'pending'`); // 0 = the conversation does not know the result yet
+db.exec(`CREATE INDEX IF NOT EXISTS msg_open ON messages(id) WHERE handled = 0; CREATE INDEX IF NOT EXISTS wr_open ON writes(id) WHERE told = 0 OR status = 'pending';`);
 
 type Row = Record<string, any>;
 const cache = new Map<string, ReturnType<typeof db.prepare>>();
@@ -50,6 +60,14 @@ const stmt = (sql: string) => {
 export const all = <T = Row>(sql: string, ...p: any[]) => stmt(sql).all(...p) as T[];
 export const get = <T = Row>(sql: string, ...p: any[]) => stmt(sql).get(...p) as T | undefined;
 export const run = (sql: string, ...p: any[]) => stmt(sql).run(...p);
+
+/** All or nothing. `fn` must be synchronous. */
+let depth = 0;
+export function tx<T>(fn: () => T): T {
+  if (depth) return fn();
+  db.exec('BEGIN IMMEDIATE'); depth++;
+  try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } finally { depth--; }
+}
 
 // --- TMS keys are encrypted at rest; an eval conversation needs its key again on the next message. ---
 const aes = createHash('sha256').update('tms-key:' + config.appSecret).digest();
@@ -96,6 +114,9 @@ export const loadNdr = (tenant: string, awb: string): Ndr | null => {
   const r = get('SELECT ndr FROM shipments WHERE tenant = ? AND awb = ?', tenant, awb);
   return r ? JSON.parse(r.ndr) : null;
 };
+
+export const setting = (key: string) => get<{ value: string }>('SELECT value FROM settings WHERE key = ?', key)?.value;
+export const saveSetting = (key: string, value: string) => run('INSERT INTO settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, value);
 
 export const isSuppressed = (tenant: string, hash: string) =>
   Boolean(get('SELECT 1 AS x FROM opt_outs WHERE tenant = ? AND phone_hash = ?', tenant, hash));

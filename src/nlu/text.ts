@@ -22,18 +22,18 @@ const R = '(?![\\p{L}\\p{M}\\p{N}])';
 const TAMIL = /[\u0B80-\u0BFF]/;
 /** Whole-word matcher that works for Devanagari. Tamil entries match as stems, because Tamil adds suffixes. */
 export function words(src: string[], flags = 'u'): RegExp {
-  const parts = src.map(norm).sort((a, b) => b.length - a.length).map((w) => {
-    const body = (TAMIL.test(w) && w.length > 3 ? w.replace(/்$/, '') : w).replace(/ /g, '\\s+');
-    return TAMIL.test(w) ? `${L}${body}` : `${L}${body}${R}`;
-  });
-  return new RegExp(parts.join('|'), flags);
+  const all = src.map(norm).sort((a, b) => b.length - a.length), gap = (w: string) => w.replace(/ /g, '\\s+');
+  const whole = all.filter((w) => !TAMIL.test(w)).map(gap), stems = all.filter((w) => TAMIL.test(w)).map((w) => gap(w.length > 3 ? w.replace(/்$/, '') : w));
+  // The word-boundary checks appear once, not once per word. Per word, compiling took seconds and froze the server on the first message.
+  return new RegExp(`${L}(?:${[whole.length ? `(?:${whole.join('|')})${R}` : '', ...stems].filter(Boolean).join('|')})`, flags);
 }
 
 const HINGLISH = words(['hai', 'hain', 'hoon', 'hu', 'nahi', 'nahin', 'nhi', 'kal', 'parso', 'parson', 'ko', 'mein', 'ka', 'ki', 'bhai', 'bhaiya',
   'karo', 'kar', 'karna', 'haan', 'han', 'theek', 'thik', 'sahi', 'aaj', 'shaam', 'subah', 'dopahar', 'mujhe', 'mera', 'mere', 'meri', 'ghar', 'chahiye',
   'kya', 'kyun', 'kyu', 'aur', 'abhi', 'bhej', 'bhejo', 'bhejna', 'tum', 'aap', 'jao', 'aao', 'aana', 'galat', 'wapas', 'pehle', 'baad', 'paas', 'toh', 'yeh', 'ye',
   'woh', 'koi', 'maine', 'batao', 'bekaar', 'bekar', 'pagal', 'lunga', 'dunga', 'raat', 'gaya', 'tha', 'thi', 'wala', 'kaun', 'kab', 'kahan', 'kitna', 'bilkul',
-  'band', 'mat', 'accha', 'acha', 'yaar', 'ji', 'liye', 'se', 'kiya', 'baje', 'din', 'sakta', 'sakte', 'sakti', 'raha', 'rahe', 'rahi', 'hum', 'naya', 'pata'], 'gu');
+  'band', 'mat', 'accha', 'acha', 'yaar', 'ji', 'liye', 'se', 'kiya', 'baje', 'din', 'sakta', 'sakte', 'sakti', 'raha', 'rahe', 'rahi', 'hum', 'naya', 'pata',
+  'karunga', 'karungi', 'karenge', 'karein', 'dungi', 'denge', 'lungi', 'lenge', 'dobara', 'badalna', 'badal', 'kijiye', 'dijiye', 'bhejiye'], 'gu');
 const TANGLISH = words(['naalai', 'nalaikku', 'naalaiku', 'naalaikku', 'maalai', 'kaalai', 'vendam', 'venam', 'venum', 'vaanga', 'illa', 'illai', 'irukku', 'seri', 'aama', 'aamaa',
   'anuppunga', 'pannunga', 'panna', 'pannala', 'innaiku', 'enna', 'epo', 'eppo', 'mudiyathu', 'mudiyadhu', 'konjam', 'ungal', 'enaku', 'enakku', 'saayangalam', 'mathiyam', 'marunaal', 'unga', 'veetu', 'veedu'], 'gu');
 const ENGLISH = words(['the', 'is', 'are', 'please', 'want', 'i', 'my', 'deliver', 'tomorrow', 'today', 'evening', 'morning', 'afternoon', 'it', 'was', 'can', 'this', 'that', 'you',

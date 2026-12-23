@@ -112,7 +112,7 @@ test('429 is waited out, pagination reads every page, a hung request times out a
 test('the limiter spaces calls out and lets waiting customers go first', async () => {
   const { RateLimiter } = await import('../src/tms/limiter.ts');
   const l = new RateLimiter(3, 300, 1); const order: string[] = []; const t0 = Date.now();
-  const go = (n: string, bg: boolean) => l.acquire(bg).then(() => { order.push(n); });
+  const go = (n: string, bg: boolean) => l.acquire(bg ? 'background' : 'customer').then(() => { order.push(n); });
   await Promise.all([go('b1', true), go('b2', true), go('b3', true), go('b4', true), go('customer', false)]);
   assert.ok(order.indexOf('customer') <= 2, order.join());
   assert.ok(Date.now() - t0 >= 290);

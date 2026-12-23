@@ -1,11 +1,12 @@
 # Walkthrough prep
 
-## Demo order (about 6 minutes)
-1. `/ops`: metrics, filters, a chat that needs a person.
-2. Open a customer chat link on a phone. Book in Hinglish, then change your mind before confirming.
+## Demo order (about 7 minutes)
+1. `/ops`: open the chat that has waited longest under "Needs you". Take over, then use "Fix it yourself" to book a delivery.
+2. "Not contacted": start a chat, then open its link on a phone. Book in Hinglish by typing or tapping, and change your mind before confirming.
 3. In the console, show the timeline: understood, confirmed, TMS retry with the same key, saved.
 4. Take over a chat and type "10% off". It is blocked.
 5. `npm run eval -- --faults`: every conversation still ends right with 30% of write responses lost.
+6. "Performance": contact within 30 minutes, cost per rescue, freight avoided, and which reasons go to the desk. Say that rescued means booked, not delivered.
 
 ## Role-play: explaining a wrong reschedule to Ritu
 Say what happened, the effect, the cause, the fix, in that order. Example:

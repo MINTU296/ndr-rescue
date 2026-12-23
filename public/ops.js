@@ -1,96 +1,232 @@
 const $ = (id) => document.getElementById(id);
-const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter((k) => k !== null && k !== undefined)); return e; };
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.flat().filter((k) => k !== null && k !== undefined && k !== false)); return e; };
 const REASON = { CUSTOMER_NOT_REACHABLE: 'Not reachable', ADDRESS_ISSUE: 'Address issue', FUTURE_DELIVERY_REQUESTED: 'Asked for later', COD_NOT_READY: 'Cash not ready', CUSTOMER_REFUSED: 'Refused' };
-const STATUS = { needs_ops: 'Needs a person', human: 'Taken over', active: 'Agent chatting', waiting_tms: 'Waiting for TMS', resolved: 'Resolved', closed: 'Closed politely', opted_out: 'Opted out' };
-const LANG = { en: 'English', hi: 'Hindi', hinglish: 'Hinglish', ta: 'Tamil' }, ACTION = { reattempt: 'Book re-attempt', address: 'Correct address', prepaid: 'Switch to prepaid', rto: 'Confirm return' };
-const WRITE = { reattempt: 're-attempt', address: 'address', 'payment-mode': 'prepaid switch', rto: 'return', 'opt-out': 'opt-out' };
-let cur = null, tab = 'chats', listSig = '', convSig = '', tms = null;
-const time = (t) => new Date(t).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-let toastT; const toast = (s) => { $('toast').textContent = s; $('toast').classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => $('toast').classList.remove('on'), 4000); };
+const STATUS = { needs_ops: 'Needs you', human: 'You have it', active: 'With agent', waiting_tms: 'Saving to TMS', resolved: 'Resolved', closed: 'Closed', opted_out: 'Opted out' };
+const OUTCOME = { reattempt: 'Delivery booked', rto: 'Being returned', opted_out: 'Opted out', already_booked: 'Already booked', abusive: 'Closed politely', superseded: 'Replaced by a newer chat' };
+const LANG = { en: 'English', hinglish: 'Hinglish', hi: 'Hindi', ta: 'Tamil' }, ACTION = { reattempt: 'Book delivery', address: 'Correct address', prepaid: 'Switch to online payment', rto: 'Confirm return' };
+const WRITE = { reattempt: 'delivery', address: 'address', 'payment-mode': 'online payment', rto: 'return', 'opt-out': 'opt-out' }, SLOT = { morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening' };
+const inr = (n) => '₹' + Number(n).toLocaleString('en-IN', { maximumFractionDigits: 0 }), num = (n) => Number(n).toLocaleString('en-IN');
+const time = (t) => new Date(t).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }), clock = (t) => new Date(t).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+const dayName = (iso) => new Date(iso + 'T00:00:00Z').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+const span = (min) => (min < 1 ? 'under 1 min' : min < 60 ? `${Math.round(min)} min` : min < 2880 ? `${(min / 60).toFixed(min < 600 ? 1 : 0).replace(/\.0$/, '')} h` : `${Math.round(min / 1440)} days`);
+const since = (t) => span(Math.max(0, Date.now() - new Date(t)) / 60000);
+const LATE_MIN = 30;
+
+let tab = 'queue', cur = null, view = 'desk', viewPicked = false, offset = 0, dim = 'reason', M = null, C = null;
+let toastT; const toast = (s) => { $('toast').textContent = s; $('toast').classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => $('toast').classList.remove('on'), 5000); };
+const confirmBox = (title, text, yes, danger) => new Promise((done) => {
+  const d = $('ask'), [no, ok] = d.querySelectorAll('button'); d.querySelector('h2').textContent = title; d.querySelector('p').textContent = text; ok.textContent = yes; ok.className = danger ? 'danger' : 'primary';
+  d.returnValue = ''; d.onclose = () => done(d.returnValue === 'yes'); d.showModal(); no.focus();
+});
+class ApiError extends Error { constructor(m, status, code) { super(m); this.status = status; this.code = code; } }
 async function api(path, method = 'GET', body) {
-  const r = await fetch('/api/ops' + path, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+  let r; try { r = await fetch('/api/ops' + path, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined }); } catch { throw new ApiError('No connection to the server.', 0); }
   const j = await r.json().catch(() => ({}));
-  if (r.status === 401 && path !== '/login') { $('app').hidden = true; $('login').hidden = false; }
-  if (!r.ok) throw new Error(j.error || 'Something went wrong.');
+  if (r.status === 401 && path !== '/login') signedOut();
+  if (!r.ok) throw new ApiError(j.error || 'Something went wrong.', r.status, j.code);
   return j;
 }
-const act = async (btn, fn) => { btn.disabled = true; try { await fn(); } catch (e) { toast(e.message); } btn.disabled = false; };
+const act = async (btn, fn) => { if (btn.disabled) return; btn.disabled = true; try { await fn(); } catch (e) { if (e.status !== 401) toast(e.message); } finally { btn.disabled = false; } };
+/** Runs only the newest of several overlapping loads, so a slow old answer never replaces a newer one. */
+const latest = (load, draw) => { let n = 0; return async (...a) => { const mine = ++n, r = await load(...a); if (mine === n) draw(r, ...a); }; };
+/** Redraws a part of the page only when its data changed, so typing, focus and open menus survive the polling. */
+const drawn = new WeakMap(); const part = (node, data, make) => { const sig = JSON.stringify(data); if (drawn.get(node) === sig) return false; drawn.set(node, sig); node.replaceChildren(...[make()].flat().filter(Boolean)); return true; };
 
 const EVENTS = {
-  ndr_received: (d) => `Delivery failed, attempt ${d.attempt_no}: ${d.remark}`, conversation_started: (d) => `Agent started the chat in ${LANG[d.language]}`, customer_message: () => 'Customer wrote',
-  understood: (d) => { const x = [...d.flags.map((f) => f.replaceAll('_', ' ')), d.date, d.slot, d.yes && 'yes', d.no && 'no', d.address && 'address'].filter(Boolean); return `Understood: ${x.join(', ') || 'unclear'}${d.by === 'llm' ? ' (LLM)' : ''}`; },
-  pincode_checked: (d) => `Pincode ${d.pincode}: ${d.serviceable ? 'we deliver there' : d.valid ? 'not serviceable' : 'not valid'}`, customer_confirmed: () => 'Customer confirmed',
-  tms_write_started: (d) => `Writing ${WRITE[d.action]} to the TMS`, tms_write_retry: (d) => `TMS did not answer (${d.why}), sent again with the same key`, tms_write_done: (d) => `TMS saved the ${WRITE[d.action]}${d.date ? `: ${d.date} ${d.slot}` : ''}${d.note ? ` (${d.note})` : ''}`,
-  tms_write_queued: (d) => `TMS is down, ${WRITE[d.action]} will be retried`, tms_write_rejected: (d) => `TMS rejected the ${WRITE[d.action]}: ${d.code}`, tms_write_skipped: (d) => `Not written: TMS already says ${d.tms_status}`,
-  reminder_sent: () => 'Reminder sent', handed_to_ops: (d) => `Handed to the desk: ${d.why}`, resolved: (d) => `Resolved: ${WRITE[d.outcome] || d.outcome}`, closed_politely: () => 'Closed politely', opted_out: () => 'Customer opted out', not_contacted: (d) => `Not contacted: ${d.why}`,
-  taken_over: () => 'A person took over', released_to_agent: () => 'Given back to the agent', ops_message: () => 'Desk wrote', ops_action: (d) => `Desk action: ${WRITE[d.action]}`,
+  ndr_received: (d) => `Delivery attempt ${d.attempt_no} failed: ${d.remark}`, conversation_started: (d) => `Agent started the chat in ${LANG[d.language]}`, customer_message: () => 'Customer wrote',
+  understood: (d) => { const x = [...d.flags.map((f) => f.replaceAll('_', ' ')), d.date, d.slot, d.yes && 'yes', d.no && 'no', d.address && 'address'].filter(Boolean); return `Agent understood: ${x.join(', ') || 'unclear'}${d.by === 'llm' ? ' (AI model)' : ''}`; },
+  pincode_checked: (d) => `Pincode ${d.pincode}: ${d.serviceable ? 'we deliver there' : d.valid ? 'we do not deliver there' : 'not valid'}`, customer_confirmed: () => 'Customer confirmed',
+  tms_write_started: (d) => `Saving the ${WRITE[d.action]} in the TMS`, tms_write_retry: () => 'TMS did not answer. Sent again with the same key, so it cannot double-book', tms_write_done: (d) => `TMS saved the ${WRITE[d.action]}${d.date ? `: ${dayName(d.date)}, ${d.slot}` : ''}${d.note ? ` (${d.note})` : ''}`,
+  tms_write_queued: (d) => `TMS is down. The ${WRITE[d.action]} will be retried`, tms_write_rejected: (d) => `TMS rejected the ${WRITE[d.action]}: ${d.code}`, tms_write_skipped: (d) => `Not saved: TMS already says ${d.tms_status}`,
+  reminder_sent: () => 'Reminder sent', handed_to_ops: (d) => `Handed to the desk: ${d.why}`, resolved: (d) => `Resolved: ${OUTCOME[d.outcome] ?? d.outcome}`, closed_politely: () => 'Closed politely', opted_out: (d) => `Customer opted out${d.source === 'desk' ? ', recorded by the desk' : ''}`, not_contacted: (d) => `Not contacted: ${d.why}`,
+  tms_changed: (d) => `The TMS had changed: ${d.next_attempt ? `${dayName(d.next_attempt.date)}, ${d.next_attempt.slot}` : d.tms_status}`, stop_checked: () => 'Asked if the customer wants no more messages', message_recovered: () => 'Message picked up again after a restart',
+  taken_over: () => 'A person took over', released_to_agent: () => 'Given back to the agent', ops_message: () => 'Desk wrote', ops_action: (d) => `Desk action: ${WRITE[d.action]}`, phone_shown: () => 'Desk looked up the phone number', failed_again: () => 'Failed again while a person has this chat', superseded: () => 'Failed again. A new chat replaces this one',
 };
+const KEY = new Set(['resolved', 'tms_write_done', 'conversation_started', 'customer_confirmed']), WARN = new Set(['ndr_received', 'handed_to_ops', 'tms_write_queued', 'tms_write_rejected', 'tms_write_skipped', 'tms_write_retry', 'opted_out', 'failed_again']);
 
+// ---------- Side rail ----------
 async function loadMetrics() {
-  const m = await api('/metrics');
-  const min = m.median_minutes, items = [['Contacted', m.contacted], ['Replied', m.replied], ['Resolved', m.resolved], ['Rescued', m.rescued_pct === null ? '–' : `${m.rescued} (${m.rescued_pct.toFixed(0)}%)`], ['Returns confirmed', m.rto], ['Median time to resolve', min === null ? '–' : min < 60 ? `${Math.max(1, Math.round(min))} min` : `${(min / 60).toFixed(1)} h`],
-    ['Needs a person', m.with_desk], ['Cost per rescue', m.cost_per_rescue_inr === null ? '–' : `₹${m.cost_per_rescue_inr.toFixed(2)}`], ['Not contacted yet', m.waiting]];
-  $('metrics').replaceChildren(...items.map(([k, v]) => el('div', {}, el('dt', { textContent: k }), el('dd', { textContent: v }))));
-  $('sync').textContent = !m.pilot.on ? 'No TMS key set, live feed is off' : m.pilot.error ? `TMS sync failing: ${m.pilot.error}` : m.pilot.last_sync ? `TMS synced ${time(m.pilot.last_sync)}` : 'Syncing with the TMS…';
-  $('waiting-note').textContent = m.pilot.auto ? 'The agent works through these on its own, newest failures first.' : 'Automatic outreach is off. Start chats one by one here.';
-  const s = $('f-brand'); if (s.options.length - 1 !== m.brands.length) { const v = s.value; s.replaceChildren(el('option', { value: '', textContent: 'All brands' }), ...m.brands.map((b) => el('option', { value: b, textContent: b }))); s.value = v; }
+  M = await api('/metrics'); const p = M.pilot;
+  const badge = (id, n) => { $(id).hidden = !n; $(id).textContent = num(n); };
+  badge('n-desk', M.with_desk); badge('n-waiting', M.waiting); document.title = M.with_desk ? `(${M.with_desk}) NDR desk` : 'NDR desk';
+  $('outreach-state').textContent = !p.on ? '' : !p.auto ? 'Automatic outreach is off' : M.quiet ? `Outreach paused until ${M.quiet_hours[1]}:00` : 'Automatic outreach is on';
+  $('sync').className = p.error || !p.on ? 'bad' : '';
+  $('sync').textContent = !p.on ? 'No TMS key set, so no failed deliveries come in' : p.error ? `TMS sync failing, trying again: ${p.error}` : p.last_sync ? `TMS checked ${since(p.last_sync)} ago` : `Loading failed deliveries: ${num(p.seen)}${p.total ? ` of ${num(p.total)}` : ''}`;
+  $('waiting-note').textContent = !p.on ? 'Set TMS_API_KEY to load failed deliveries.' : p.auto ? `The agent messages these on its own, newest failure first${M.quiet_hours[0] === M.quiet_hours[1] ? '.' : `, but never between ${M.quiet_hours[0]}:00 and ${M.quiet_hours[1]}:00.`}` : 'Automatic outreach is off. Turn it on, or start chats one by one.';
+  $('outreach').textContent = p.auto ? 'Turn off automatic outreach' : 'Turn on automatic outreach'; $('outreach').className = p.auto ? '' : 'primary'; $('outreach').disabled = !p.on;
+  for (const id of ['f-brand', 'w-brand', 'p-brand']) { const s = $(id), v = s.value; part(s, M.brands, () => [el('option', { value: '', textContent: 'All brands' }), ...M.brands.map((b) => el('option', { value: b, textContent: b }))]); s.value = v; }
 }
-async function loadList() {
-  const p = new URLSearchParams({ q: $('q').value }); for (const k of ['status', 'reason', 'brand', 'lang', 'channel']) p.set(k, $('f-' + k).value);
-  const rows = await api('/conversations?' + p), sig = JSON.stringify(rows) + cur; if (sig === listSig) return; listSig = sig;
-  $('list').replaceChildren(...(rows.length ? rows.map((c) => {
-    const b = el('button', {}, el('div', { className: 'row' }, el('b', { textContent: c.customer_name }), el('span', { className: 'tag ' + c.status, textContent: STATUS[c.status] })), el('div', { className: 'snip', textContent: (c.last_role === 'customer' ? '' : 'Us: ') + (c.last_text ?? '') }),
-      el('div', { className: 'meta', textContent: `${c.brand}, ${REASON[c.reason] ?? c.reason}, ${time(c.updated_at)}${c.channel === 'eval' ? ', test' : ''}` }));
-    b.setAttribute('aria-current', c.id === cur); b.onclick = () => { cur = c.id; convSig = ''; tms = null; listSig = ''; loadConv(); loadList(); }; return el('li', {}, b);
-  }) : [el('li', {}, el('p', { className: 'empty', textContent: 'No conversations match these filters.' }))]));
-}
-async function loadConv() {
-  if (!cur) return;
-  const c = await api('/conversations/' + cur), sig = JSON.stringify(c) + JSON.stringify(tms); if (sig === convSig) return; convSig = sig;
-  const draft = $('reply')?.value ?? '', focus = document.activeElement?.id === 'reply', human = c.status === 'human', out = c.status === 'opted_out';
-  const take = el('button', { className: human ? '' : 'primary', textContent: human ? 'Give back to agent' : 'Take over', hidden: out }); take.onclick = () => act(take, async () => { await api(`/conversations/${cur}/${human ? 'release' : 'takeover'}`, 'POST', {}); refresh(); });
-  const log = el('div', { className: 'log' }, ...c.messages.map((m) => el('div', { className: 'msg ' + m.role }, m.text, el('small', { textContent: `${{ customer: 'Customer', agent: 'Agent', ops: 'Desk' }[m.role]}, ${time(m.at)}` }))));
-  const kids = [el('div', { className: 'bar' }, el('div', { className: 'grow' }, el('b', { textContent: c.customer.name }), el('div', { className: 'meta', textContent: `${c.awb}, ${LANG[c.lang]}` })), el('span', { className: 'tag ' + c.status, textContent: STATUS[c.status] }), take)];
-  if (c.needs_ops) kids.push(el('p', { className: 'why', textContent: `Why it is here: ${c.needs_ops}` }));
-  kids.push(log);
-  if (human) {
-    const t = el('textarea', { id: 'reply', rows: 2, value: draft, placeholder: 'Write to the customer' }), b = el('button', { className: 'primary', textContent: 'Send' });
-    t.setAttribute('aria-label', 'Write to the customer');
-    b.onclick = () => act(b, async () => { await api(`/conversations/${cur}/message`, 'POST', { text: t.value }); t.value = ''; await loadConv(); }); kids.push(el('div', { className: 'compose' }, t, b));
-  }
-  $('conv').replaceChildren(...kids); log.scrollTop = 1e9; if (focus) $('reply')?.focus();
+$('outreach').onclick = () => act($('outreach'), async () => {
+  const on = !M.pilot.auto;
+  if (on && !(await confirmBox('Turn on automatic outreach?', `The agent will message ${num(M.waiting)} customers, newest failure first, about 15 a minute. You can turn it off at any time.`, 'Turn on'))) return;
+  await api('/outreach', 'POST', { on }); toast(on ? 'Automatic outreach is on.' : 'Automatic outreach is off. Open chats carry on.'); await loadMetrics();
+});
 
-  const a = c.address, days = [0, 1, 2, 3].map((o) => new Date(Date.now() + 5.5 * 36e5 + o * 864e5).toISOString().slice(0, 10)).filter((d) => new Date(d).getUTCDay() !== 0);
-  const date = el('select', {}, ...days.map((d) => el('option', { value: d, textContent: d }))), slot = el('select', {}, ...['morning', 'afternoon', 'evening'].map((s) => el('option', { value: s, textContent: s }))); date.setAttribute('aria-label', 'Day'); slot.setAttribute('aria-label', 'Time');
-  const go = async (b) => { const r = await api(`/conversations/${cur}/action`, 'POST', b); toast({ done: 'Saved in the TMS.', queued: 'The TMS is down. It will be retried.', conflict: 'Not saved: the TMS already has something else for this shipment.' }[r.result] ?? `Not saved: ${r.result}`); refresh(); };
-  const book = el('button', { textContent: 'Book re-attempt' }); book.onclick = () => act(book, () => go({ action: 'reattempt', date: date.value, slot: slot.value }));
-  const rto = el('button', { textContent: 'Confirm return' }); rto.onclick = () => { if (confirm('Return this order to the seller?')) act(rto, () => go({ action: 'rto' })); };
-  const chk = el('button', { textContent: 'Check TMS now' }); chk.onclick = () => act(chk, async () => { tms = await api(`/conversations/${cur}/tms`); convSig = ''; await loadConv(); });
-  $('side').replaceChildren(...[el('h2', { textContent: `${c.brand}: ${REASON[c.reason] ?? c.reason}` }), el('p', { textContent: c.items.map((i) => i.name).join(', ') + `, ₹${c.amount}` }), el('p', { className: 'meta', textContent: `Phone ${c.customer.phone}` }), el('p', { className: 'meta', textContent: `Address at first attempt: ${a.line1}, ${a.city} ${a.pincode}` }),
-    c.channel === 'web' ? el('p', {}, el('a', { href: c.chat_url, target: '_blank', rel: 'noopener', textContent: 'Open the customer’s chat' })) : null,
-    ...(out ? [] : [el('h3', { textContent: 'Do it yourself' }), el('div', { className: 'act' }, date, slot, book, rto)]),
-    el('h3', { textContent: 'TMS' }), tms ? el('p', { textContent: `${tms.status}${tms.next_attempt ? `, ${tms.next_attempt.date} ${tms.next_attempt.slot}` : ''}, ${tms.payment_mode}. Address: ${tms.address.line1}, ${tms.address.pincode}` }) : null, chk,
-    el('h3', { textContent: 'Timeline' }), el('ol', { className: 'tl' }, ...c.timeline.toReversed().map((e) => el('li', {}, (EVENTS[e.type] ?? (() => e.type))(e.detail), el('div', { className: 'meta', textContent: time(e.at) }))))].filter(Boolean));
+// ---------- Chat list ----------
+const query = () => { const p = new URLSearchParams({ q: $('q').value, view }); for (const k of ['reason', 'brand', 'lang', 'channel']) p.set(k, $('f-' + k).value); return p; };
+const loadList = latest(() => api('/conversations?' + query()), ({ rows, counts }) => {
+  if (!viewPicked && view === 'desk' && !counts.desk && counts.every) { view = counts.agent ? 'agent' : ''; viewPicked = true; return loadList(); } // nothing needs a person: show what is going on instead
+  document.querySelectorAll('.views button').forEach((b) => { b.setAttribute('aria-pressed', b.dataset.view === view); b.lastElementChild.textContent = num(counts[b.dataset.view || 'every']); });
+  const n = ['reason', 'brand', 'lang'].filter((k) => $('f-' + k).value).length + ($('f-channel').value !== 'web'); $('n-filters').textContent = n ? `(${n})` : ''; $('export').href = '/api/ops/export.csv?' + query();
+  const focus = document.activeElement?.dataset?.id;
+  part($('list'), [rows, cur, Math.floor(Date.now() / 60000)], () => rows.length ? rows.map((c) => {
+    const desk = c.status === 'needs_ops' || c.status === 'human', mins = (Date.now() - c.since) / 60000;
+    const b = el('button', {}, el('div', { className: 'row' }, el('b', { textContent: c.customer_name }), el('span', { className: desk && mins >= LATE_MIN ? 'late' : 'meta', textContent: desk ? `waiting ${span(mins)}` : `${since(c.updated_at)} ago` })),
+      el('div', { className: 'clip', textContent: c.needs_ops ? c.needs_ops[0].toUpperCase() + c.needs_ops.slice(1) : (c.last_role === 'customer' ? '' : 'Us: ') + (c.last_text ?? 'No messages') }),
+      el('div', { className: 'row' }, el('span', { className: 'meta clip', textContent: `${c.brand}, ${REASON[c.reason] ?? c.reason}${c.channel === 'eval' ? ', test' : ''}` }), el('span', { className: 'tag ' + c.status, textContent: c.status === 'resolved' ? OUTCOME[c.outcome] ?? 'Resolved' : STATUS[c.status] })));
+    b.dataset.id = c.id; b.setAttribute('aria-current', c.id === cur); b.onclick = () => { location.hash = 'queue/' + c.id; }; return el('li', {}, b);
+  }) : [el('li', { className: 'empty' }, ...nothing(counts))]);
+  if (focus) $('list').querySelector(`[data-id="${focus}"]`)?.focus();
+});
+function nothing(counts) {
+  if (counts.every) return [el('p', { textContent: view === 'desk' ? 'Nobody is waiting for you. The agent hands a chat over when a customer asks for a person or it is stuck.' : 'No chats here.' })];
+  if ($('q').value || $('n-filters').textContent) return [el('p', { textContent: 'No chats match your search and filters.' })];
+  return [el('p', { textContent: 'No chats yet. Pick a failed delivery and start one.' }), el('a', { href: '#waiting', textContent: 'See failed deliveries' })];
 }
-async function loadWaiting() {
-  const rows = await api('/waiting?q=' + encodeURIComponent($('wq').value));
-  $('waiting-rows').replaceChildren(...rows.map((r) => { const b = el('button', { textContent: 'Start chat' }); b.onclick = () => act(b, async () => { const c = await api('/contact/' + r.awb, 'POST', {}); cur = c.id; show('chats'); }); return el('tr', {}, ...[r.awb, r.customer_name, r.brand, REASON[r.reason] ?? r.reason, time(r.attempted_at)].map((t) => el('td', { textContent: t })), el('td', {}, b)); }));
+
+// ---------- One chat ----------
+const box = { bar: el('div', { className: 'bar' }), why: el('div'), log: el('div', { className: 'log', tabIndex: 0 }), compose: el('div') }, side = { brief: el('section'), ship: el('section'), acts: el('section'), tl: el('section') };
+box.log.setAttribute('aria-label', 'Messages');
+const loadConv = latest((id) => (id ? api('/conversations/' + id) : null), (c, id) => {
+  if (id !== cur) return;
+  C = c; $('queue').classList.toggle('open', Boolean(c));
+  if (!c) {
+    const stat = (k, v) => el('div', {}, el('dt', { textContent: k }), el('dd', { textContent: v }));
+    $('side').replaceChildren(); return part($('conv'), ['idle', M.contacted, M.replied, M.rescued, M.cost_per_rescue_inr, M.median_minutes], () => el('div', { className: 'idle' }, M.contacted ? el('dl', {}, stat('Contacted', num(M.contacted)), stat('Replied', num(M.replied)), stat('Rescued', `${num(M.rescued)} (${Math.round(M.rescued_pct)}%)`), stat('Cost per rescue', M.cost_per_rescue_inr === null ? '–' : `₹${M.cost_per_rescue_inr.toFixed(2)}`)) : null, el('p', { textContent: 'Pick a chat to read it, step in, or fix the delivery yourself.' })));
+  }
+  const fresh = !box.log.isConnected || box.log.dataset.id !== id;
+  if (fresh) { box.log.dataset.id = id; drawn.delete($('conv')); $('conv').replaceChildren(...Object.values(box)); $('side').replaceChildren(...Object.values(side)); }
+  const human = c.status === 'human', out = c.status === 'opted_out', path = `/conversations/${id}`, again = () => Promise.all([loadConv(id), loadList(), loadMetrics()]);
+
+  part(box.bar, [id, c.status, c.outcome, c.lang], () => {
+    const take = el('button', { className: human ? '' : 'primary', textContent: human ? 'Give back to agent' : 'Take over' }); take.onclick = () => act(take, async () => { await api(`${path}/${human ? 'release' : 'takeover'}`, 'POST', {}); await again(); if (!human) $('reply')?.focus(); });
+    const back = el('button', { id: 'back', textContent: 'Back' }); back.onclick = () => { location.hash = 'queue'; };
+    return [back, el('div', { className: 'grow' }, el('h2', { textContent: c.customer.name }), el('div', { className: 'meta', textContent: `${c.brand}, ${REASON[c.reason] ?? c.reason}, ${LANG[c.lang]}` })), el('span', { className: 'tag ' + c.status, textContent: c.status === 'resolved' ? OUTCOME[c.outcome] ?? 'Resolved' : STATUS[c.status] }), !out && take];
+  });
+  part(box.why, [c.needs_ops, human], () => c.needs_ops ? el('p', { className: 'why' }, el('b', { textContent: human ? 'Handed over because: ' : 'Needs you: ' }), c.needs_ops) : []);
+  const atEnd = fresh || box.log.scrollHeight - box.log.scrollTop - box.log.clientHeight < 60;
+  if (part(box.log, [id, c.messages], () => { let d = ''; return c.messages.flatMap((m) => { const x = new Date(m.at).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }), mark = x !== d && el('div', { className: 'daymark', textContent: x }); d = x; return [mark, el('div', { className: 'msg ' + m.role }, m.text, el('small', { textContent: `${{ customer: 'Customer', agent: 'Agent', ops: 'Desk' }[m.role]}, ${clock(m.at)}` }))].filter(Boolean); }); }) && atEnd || fresh) box.log.scrollTop = 1e9;
+  part(box.compose, [id, human, out], () => compose(path, human, out, again));
+
+  const d = c.draft, a = c.address, facts = (rows) => el('dl', { className: 'facts' }, ...rows.filter((r) => r && r[1]).flatMap(([k, v]) => [el('dt', { textContent: k }), el('dd', {}, v)]));
+  const known = [c.booked && ['Booked', `${dayName(c.booked.date)}, ${c.booked.slot}`], c.returning && ['Return', 'Confirmed in the TMS'], (d.date || d.slot) && ['Wants', [d.date && dayName(d.date), d.slot].filter(Boolean).join(', ')], (d.line1 || d.pincode) && ['Address', [d.line1, d.landmark && `near ${d.landmark}`, d.pincode].filter(Boolean).join(', ')],
+    d.rto && ['Return', d.rto], (d.prepaid || c.prepaid_done) && ['Payment', c.prepaid_done ? 'Payment link sent' : 'Wants to pay online'], d.prepaid === false && ['Payment', 'Will pay cash'], c.address_done && ['Address', 'Corrected in the TMS'], d.call_first && ['Note', 'Call before delivery']].filter(Boolean);
+  part(side.brief, [id, known], () => [el('h3', { textContent: 'So far' }), known.length ? facts(known) : el('p', { className: 'meta', textContent: 'Nothing yet.' })]);
+  part(side.ship, [id, a, c.attempt_no, out, c.prepaid_done], () => {
+    const show = el('button', { className: 'plain', textContent: 'Show number' }), phone = el('span', { textContent: c.customer.phone + ' ' }); show.onclick = () => act(show, async () => { const p = (await api(path + '/phone', 'POST', {})).phone; phone.replaceChildren(el('a', { href: 'tel:' + p.replace(/[^\d+]/g, ''), textContent: p })); show.hidden = true; });
+    const copy = el('button', { className: 'plain', textContent: 'Copy link' }); copy.onclick = () => act(copy, async () => { await navigator.clipboard.writeText(new URL(c.chat_url, location.href).href); toast('Link copied. Anyone who has it can read this chat, so send it only to the customer.'); });
+    return [el('h3', { textContent: 'Shipment' }), facts([['AWB', c.awb], ['Order', c.items.map((i) => i.name + (i.qty > 1 ? ` × ${i.qty}` : '')).join(', ')], c.prepaid_done ? ['To pay', `${inr(c.amount)}, by payment link`] : ['To collect', inr(c.amount)], ['Failed', `Attempt ${c.attempt_no}, ${time(c.attempted_at)}`], ['Courier says', c.remark], ['Address', [a.line1, a.landmark, a.city, a.pincode].filter(Boolean).join(', ')], ['Phone', el('span', {}, phone, !out && show)],
+      c.channel === 'web' && ['Chat', el('span', {}, el('a', { href: c.chat_url, target: '_blank', rel: 'noopener', textContent: 'Open' }), ' or ', copy)]])];
+  });
+  part(side.acts, [id, out, c.returning, c.open_slots], () => (out ? [el('h3', { textContent: 'Customer opted out' }), el('p', { className: 'meta', textContent: 'Do not message or book anything for this customer.' })] : actions(c, path, again)));
+  part(side.tl, [id, c.timeline], () => [el('h3', { textContent: 'Timeline' }), el('ol', { className: 'tl' }, ...c.timeline.toReversed().map((e) => el('li', { className: KEY.has(e.type) ? 'key' : WARN.has(e.type) ? 'warn' : '' }, (EVENTS[e.type] ?? (() => e.type.replaceAll('_', ' ')))(e.detail), el('div', { className: 'meta', textContent: time(e.type === 'ndr_received' && Date.parse(e.detail.attempted_at) || e.at) }))))]);
+});
+function compose(path, human, out, again) {
+  if (out) return [];
+  if (!human) return el('div', { className: 'compose' }, el('div', { className: 'hand', textContent: 'The agent answers this chat. Take over to write yourself.' }));
+  const t = el('textarea', { id: 'reply', rows: 2, maxLength: 2000, placeholder: 'Write to the customer' }), b = el('button', { className: 'primary', textContent: 'Send' }), s = el('select', {}, el('option', { value: '', textContent: 'Ready answers in the customer’s language' }), ...C.canned.map((x) => el('option', { value: x.label, textContent: x.label })));
+  t.setAttribute('aria-label', 'Write to the customer'); s.setAttribute('aria-label', 'Ready answers');
+  s.onchange = () => { const x = C.canned.find((k) => k.label === s.value); if (x) t.value = (t.value.trim() + '\n' + x.text).trim(); s.value = ''; t.focus(); };
+  const send = () => act(b, async () => { if (!t.value.trim()) return; await api(path + '/message', 'POST', { text: t.value }); t.value = ''; await again(); }); b.onclick = send;
+  t.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } };
+  return el('div', { className: 'compose' }, s, el('div', {}, t, b));
 }
-async function loadBrands() {
-  const all = await api('/brands');
-  $('brand-rows').replaceChildren(...Object.entries(all).map(([name, b]) => {
-    const tone = el('select', {}, ...['formal', 'friendly'].map((t) => el('option', { value: t, textContent: t, selected: t === b.tone }))); tone.setAttribute('aria-label', `Tone for ${name}`);
-    const boxes = (o, on) => Object.entries(o).map(([v, t]) => el('label', {}, el('input', { type: 'checkbox', value: v, checked: on.includes(v) }), t));
-    const l = el('td', {}, ...boxes(LANG, b.languages)), a = el('td', {}, ...boxes(ACTION, b.actions)), s = el('button', { textContent: 'Save' }), vals = (n) => [...n.querySelectorAll('input:checked')].map((x) => x.value);
-    s.onclick = () => act(s, async () => { await api('/brands/' + encodeURIComponent(name), 'PUT', { tone: tone.value, languages: vals(l), actions: vals(a) }); toast(`Saved ${name}.`); });
-    return el('tr', {}, el('td', { textContent: name }), el('td', {}, tone), l, a, el('td', {}, s));
-  }));
+function actions(c, path, again) {
+  const go = async (body) => { const { result: r } = await api(path + '/action', 'POST', body); toast({ done: body.action === 'opt-out' ? 'Opted out. We will not message this customer again.' : 'Saved in the TMS.', queued: 'The TMS is slow. It will be saved as soon as it answers.', conflict: 'Not saved: the TMS already has something else for this shipment. Check the TMS.', opted_out: 'Not saved: the customer has opted out.' }[r] ?? `Not saved: ${r}`); await again(); };
+  const form = (title, button, cls, fields, body, sure) => { const b = el('button', { className: cls, textContent: button }), f = el('form', {}, ...fields, b); f.onsubmit = (e) => { e.preventDefault(); act(b, async () => { if (!sure || (await confirmBox(...sure))) await go(body()); }); }; const x = el('details', { className: 'act' }, el('summary', { textContent: title }), f); x.name = 'act'; return x; };
+  const lab = (t, i) => el('label', {}, t, i), inp = (value, o = {}) => el('input', { value: value ?? '', required: true, maxLength: 200, ...o }), note = (t) => el('p', { className: 'meta', textContent: t }), d = c.draft, a = c.address;
+  const day = el('select', {}, ...c.open_slots.map((s) => el('option', { value: s.date, textContent: dayName(s.date) }))), slot = el('select');
+  const slots = () => { const v = slot.value || d.slot; slot.replaceChildren(...(c.open_slots.find((s) => s.date === day.value)?.slots ?? []).map((s) => el('option', { value: s, textContent: SLOT[s] }))); if ([...slot.options].some((o) => o.value === v)) slot.value = v; };
+  if (c.open_slots.some((s) => s.date === d.date)) day.value = d.date; slots(); day.onchange = slots;
+  const line = inp(d.line1 ?? a.line1, { minLength: 5 }), mark = inp(d.landmark ?? a.landmark, { required: false }), city = inp(a.city), pin = inp(d.pincode ?? a.pincode, { pattern: '[1-9][0-9]{5}', inputMode: 'numeric', title: '6 digits' });
+  const tms = el('p', { className: 'meta' }), chk = el('button', { textContent: 'Check the TMS now' });
+  chk.onclick = () => act(chk, async () => { const s = await api(path + '/tms'); tms.textContent = `${s.status.replaceAll('_', ' ').toLowerCase()}${s.next_attempt ? `, ${dayName(s.next_attempt.date)} ${s.next_attempt.slot}` : ''}, ${s.payment_mode.replaceAll('_', ' ').toLowerCase()}, ${s.address.line1}, ${s.address.pincode}`; });
+  return [el('h3', { textContent: 'Fix it yourself' }), note('Each one is saved in the TMS, and the customer is told.'), el('div', { style: 'height:8px' }),
+    !c.returning && form('Book a delivery', 'Book delivery', 'primary', [el('div', { className: 'two' }, lab('Day', day), lab('Time', slot))], () => ({ action: 'reattempt', date: day.value, slot: slot.value })),
+    !c.returning && form('Correct the address', 'Save address', 'primary', [lab('House number and street', line), lab('Landmark', mark), el('div', { className: 'two' }, lab('City', city), lab('Pincode', pin))], () => ({ action: 'address', line1: line.value, landmark: mark.value, city: city.value, pincode: pin.value.trim() })),
+    !c.returning && !c.prepaid_done && form('Switch to online payment', 'Send payment link', 'primary', [note(`The customer gets a link to pay ${inr(c.amount)}.`)], () => ({ action: 'prepaid' })),
+    !c.returning && form('Return to the seller', 'Return this order', 'danger', [note('The delivery is cancelled. This cannot be undone here.')], () => ({ action: 'rto' }), ['Return this order?', `${c.customer.name}’s order goes back to ${c.brand}. This cannot be undone here.`, 'Return order', true]),
+    form('Stop all messages', 'Opt customer out', 'danger', [note('For a customer who told you to stop, for example on a call.')], () => ({ action: 'opt-out' }), ['Opt this customer out?', 'We will never message them again, about this or any other order. No goodbye is sent.', 'Opt out', true]),
+    el('div', { style: 'height:6px' }), chk, tms].filter(Boolean);
 }
-function show(t) { tab = t; for (const id of ['chats', 'waiting', 'brands']) $(id).hidden = id !== t; document.querySelectorAll('nav button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.tab === t)); listSig = convSig = ''; refresh(); if (t === 'brands') loadBrands().catch((e) => toast(e.message)); if (t === 'waiting') loadWaiting().catch((e) => toast(e.message)); }
-async function refresh() { try { await loadMetrics(); if (tab === 'chats') { await loadList(); await loadConv(); } } catch (e) { if (!$('app').hidden) toast(e.message); } }
-document.querySelectorAll('nav button').forEach((b) => (b.onclick = () => show(b.dataset.tab)));
-for (const id of ['f-status', 'f-reason', 'f-brand', 'f-lang', 'f-channel']) $(id).onchange = () => loadList();
-$('q').oninput = () => loadList(); $('wq').oninput = () => loadWaiting();
-$('login').onsubmit = async (e) => { e.preventDefault(); try { await api('/login', 'POST', { password: $('pw').value }); $('pw').value = ''; boot(); } catch (x) { $('login-err').textContent = x.message; } };
-async function boot() { try { await loadMetrics(); $('login').hidden = true; $('app').hidden = false; refresh(); } catch { $('login').hidden = false; } }
-boot(); setInterval(() => { if (!$('app').hidden && !document.hidden) refresh(); }, 3000);
+
+// ---------- Not contacted ----------
+const loadWaiting = latest(() => api('/waiting?' + new URLSearchParams({ q: $('wq').value, reason: $('w-reason').value, brand: $('w-brand').value, offset })), ({ rows, total }) => {
+  if (!rows.length && total && offset) { offset = 0; return loadWaiting(); }
+  $('waiting-count').textContent = total ? `${num(offset + 1)} to ${num(offset + rows.length)} of ${num(total)}` : ''; $('w-prev').disabled = !offset; $('w-next').disabled = offset + rows.length >= total;
+  part($('waiting-rows'), rows, () => rows.length ? rows.map((r) => {
+    const b = el('button', { textContent: 'Start chat' }); b.setAttribute('aria-label', `Start chat with ${r.customer_name}`);
+    b.onclick = () => act(b, async () => {
+      const start = (force) => api('/contact/' + encodeURIComponent(r.awb), 'POST', { force }); let c;
+      try { c = await start(false); } catch (e) { if (e.code !== 'QUIET' || !(await confirmBox('Message this customer now?', e.message, 'Message now'))) { if (e.code !== 'QUIET') { loadWaiting(); throw e; } return; } c = await start(true); }
+      location.hash = 'queue/' + c.id;
+    });
+    return el('tr', {}, el('td', {}, el('b', { textContent: r.customer_name }), el('div', { className: 'meta', textContent: `${r.awb}, ${r.city}` })), el('td', { textContent: r.brand }), el('td', {}, REASON[r.reason] ?? r.reason, el('div', { className: 'meta', textContent: r.remark })), el('td', { className: 'num', textContent: inr(r.amount) }), el('td', {}, `${since(r.attempted_at)} ago`, el('div', { className: 'meta', textContent: `attempt ${r.attempt_no}` })), el('td', { className: 'num' }, b));
+  }) : [el('tr', {}, el('td', { colSpan: 6 }, el('p', { className: 'empty', textContent: M?.pilot.on === false ? 'No TMS key is set.' : $('wq').value || $('w-reason').value || $('w-brand').value ? 'Nothing matches your search and filters.' : 'Every failed delivery has been contacted.' })))]);
+});
+
+// ---------- Performance ----------
+const loadReport = latest(() => api('/report?' + new URLSearchParams({ days: $('p-days').value, brand: $('p-brand').value })), (r) => {
+  $('report').removeAttribute('aria-busy');
+  part($('report'), [r, dim], () => {
+    if (!r.contacted) return el('div', { className: 'empty' }, el('p', { textContent: 'No customers were contacted in this period.' }), el('a', { href: '#waiting', textContent: 'See failed deliveries' }));
+    const pct = (n, of) => (of ? Math.round((100 * n) / of) : 0), bar = (n, max, text) => { const f = el('span', { className: 'fill' }); f.style.width = `calc((100% - 90px) * ${max ? n / max : 0})`; return [f, text]; };
+    const target = (name, now, goal, ok) => el('tr', {}, el('th', { scope: 'row', textContent: name }), el('td', { className: 'num', textContent: now ?? '–' }), el('td', { className: 'num', textContent: goal }), el('td', {}, el('span', { className: 'state ' + (ok === null ? 'none' : ok ? 'good' : 'behind'), textContent: ok === null ? 'No data yet' : ok ? '✓ On target' : '▲ Behind' })));
+    const head = (...h) => el('thead', {}, el('tr', {}, ...h.map(([t, n]) => el('th', { textContent: t, className: n ? 'num' : '', scope: 'col' })))), names = { reason: REASON, lang: LANG, brand: {} };
+    const seg = el('div', { className: 'seg', role: 'group' }, ...Object.entries({ reason: 'By reason', brand: 'By brand', lang: 'By language' }).map(([k, t]) => { const b = el('button', { textContent: t }); b.setAttribute('aria-pressed', k === dim); b.onclick = () => { dim = k; loadReport(); }; return b; })); seg.setAttribute('aria-label', 'Split');
+    const top = r.handoffs[0]?.n;
+    return [el('div', { className: 'lead' },
+      el('div', { className: 'hero' }, el('b', { textContent: num(r.rescued) }), el('p', { textContent: r.rescued === 1 ? 'delivery rescued' : 'deliveries rescued' }), el('p', { textContent: `Orders worth ${inr(r.order_value_inr)}. If they arrive, brands avoid about ${inr(r.freight_inr)} in return freight.` })),
+      el('div', {}, el('h3', { textContent: 'From first message to rescue' }), el('dl', { className: 'steps' }, ...[['Contacted', r.contacted], ['Replied', r.replied], ['Resolved', r.resolved], ['Rescued', r.rescued]].map(([k, n]) => el('div', {}, el('dt', { textContent: k }), el('dd', {}, ...bar(n, r.contacted, k === 'Contacted' ? num(n) : `${num(n)} (${pct(n, r.contacted)}%)`))))), el('p', { className: 'note', textContent: `Confirmed returns: ${num(r.rto)}. Opt-outs: ${num(r.opted_out)}. With the desk now: ${num(r.with_desk)}.` }))),
+    el('div', {}, el('h3', { textContent: 'Pilot targets' }), el('div', { className: 'scroll' }, el('table', {}, head(['Measure'], ['Now', 1], ['Target', 1], ['Status']), el('tbody', {},
+      target('First message within 30 minutes of the failure', r.contacted_in_time_pct === null ? null : `${Math.round(r.contacted_in_time_pct)}%`, '100%', r.contacted_in_time_pct === null ? null : r.contacted_in_time_pct >= 99.5),
+      target('Customers who reply', `${pct(r.replied, r.contacted)}%`, 'above 35%, the desk by phone', r.replied / r.contacted > 0.35),
+      target('Time to resolve, median', r.median_minutes === null ? null : span(r.median_minutes), 'under 2 h', r.median_minutes === null ? null : r.median_minutes < 120),
+      target('Cost per rescue', r.cost_per_rescue_inr === null ? null : `₹${r.cost_per_rescue_inr.toFixed(2)}`, 'under ₹10', r.cost_per_rescue_inr === null ? null : r.cost_per_rescue_inr < 10)))),
+      el('p', { className: 'note', textContent: 'Rescued means a new delivery is booked. The RTO rate (target below 24%) and delivered re-attempts (target above 70%) cannot be shown until the TMS sends a “delivered” event.' })),
+    el('div', {}, seg, el('div', { className: 'scroll' }, el('table', {}, head([{ reason: 'Reason', brand: 'Brand', lang: 'Language' }[dim]], ['Contacted', 1], ['Replied', 1], ['Returned', 1], ['With desk', 1], ['Rescued']), el('tbody', {}, ...r.by[dim].map((x) => { const m = el('i'); m.style.width = `${pct(x.rescued, x.contacted)}%`; return el('tr', {}, el('th', { scope: 'row', textContent: names[dim][x.name] ?? x.name }), ...[x.contacted, x.replied, x.rto, x.with_desk].map((n) => el('td', { className: 'num', textContent: num(n) })), el('td', { className: 'state' }, el('span', { className: 'meter' }, m), `${num(x.rescued)} (${pct(x.rescued, x.contacted)}%)`)); }))))),
+    top ? el('div', {}, el('h3', { textContent: 'Why chats went to the desk' }), el('dl', { className: 'why-list' }, ...r.handoffs.map((h) => el('div', {}, el('dt', { textContent: h.why[0].toUpperCase() + h.why.slice(1) }), el('dd', {}, ...bar(h.n, top, num(h.n))))))) : null];
+  });
+});
+
+// ---------- Brand rules ----------
+const loadBrands = latest(() => api('/brands'), (all) => {
+  $('brand-rows').replaceChildren(...(Object.keys(all).length ? Object.entries(all).map(([name, b]) => {
+    const tone = el('select', {}, ...['formal', 'friendly'].map((t) => el('option', { value: t, textContent: t[0].toUpperCase() + t.slice(1), selected: t === b.tone })));
+    const boxes = (title, o, on) => el('fieldset', {}, el('legend', { textContent: title }), ...Object.entries(o).map(([v, t]) => el('label', {}, el('input', { type: 'checkbox', value: v, checked: on.includes(v) }), t)));
+    const l = boxes('Languages', LANG, b.languages), a = boxes('Agent may', ACTION, b.actions), s = el('button', { textContent: 'Save', disabled: true }), vals = (n) => [...n.querySelectorAll('input:checked')].map((x) => x.value);
+    const row = el('section', { className: 'brandrow' }, el('h3', { textContent: name }), el('label', {}, el('span', { className: 'lbl', textContent: 'Tone' }), tone), l, a, s);
+    row.onchange = () => { s.disabled = false; s.className = 'primary'; };
+    s.onclick = async () => { s.disabled = true; try { await api('/brands/' + encodeURIComponent(name), 'PUT', { tone: tone.value, languages: vals(l), actions: vals(a) }); s.className = ''; toast(`Saved the rules for ${name}.`); } catch (e) { s.disabled = false; toast(e.message); } };
+    return row;
+  }) : [el('p', { className: 'empty', textContent: 'Brands appear here once the first failed deliveries are loaded.' })]));
+});
+
+// ---------- Routing and polling ----------
+const TABS = ['queue', 'waiting', 'performance', 'brands'], LOAD = { queue: () => Promise.all([loadList(), loadConv(cur)]), waiting: () => loadWaiting(), performance: () => loadReport(), brands: () => loadBrands() };
+async function route() {
+  const [t, id] = location.hash.slice(1).split('/'); tab = TABS.includes(t) ? t : 'queue';
+  if (tab === 'queue') { cur = id || null; if (cur !== C?.id) $('queue').classList.toggle('open', Boolean(cur)); }
+  if ($(tab).hidden) scrollTo(0, 0);
+  for (const x of TABS) $(x).hidden = x !== tab;
+  document.querySelectorAll('nav a').forEach((a) => (a.dataset.tab === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
+  try { await LOAD[tab](); } catch (e) { if (e.status === 404 && cur) { toast('That chat does not exist.'); location.hash = 'queue'; } else if (e.status !== 401) toast(e.message); }
+}
+async function poll() {
+  if ($('app').hidden || document.hidden) return;
+  try { await loadMetrics(); if (tab !== 'brands') await LOAD[tab](); } catch (e) { if (e.status !== 401) { $('sync').className = 'bad'; $('sync').textContent = e.status === 0 ? 'No connection to the server. Trying again.' : e.message; } }
+}
+function signedOut() { $('app').hidden = true; $('login').hidden = false; $('pw').focus(); }
+for (const [s, o] of [['f-reason', REASON], ['w-reason', REASON], ['f-lang', LANG]]) $(s).append(...Object.entries(o).map(([v, t]) => el('option', { value: v, textContent: t })));
+const later = (fn) => { let t; return () => { clearTimeout(t); t = setTimeout(() => fn().catch((e) => toast(e.message)), 200); }; };
+document.querySelectorAll('.views button').forEach((b) => (b.onclick = () => { view = b.dataset.view; viewPicked = true; loadList().catch((e) => toast(e.message)); }));
+for (const id of ['f-reason', 'f-brand', 'f-lang', 'f-channel']) $(id).onchange = later(loadList);
+$('q').oninput = later(loadList); const fromStart = later(() => { offset = 0; return loadWaiting(); }); $('wq').oninput = $('w-reason').onchange = $('w-brand').onchange = fromStart;
+const page = (n) => { offset = Math.max(0, offset + n); $('waiting').scrollTop = 0; loadWaiting().catch((e) => toast(e.message)); }; $('w-prev').onclick = () => page(-50); $('w-next').onclick = () => page(50);
+$('p-days').onchange = $('p-brand').onchange = () => { $('report').setAttribute('aria-busy', 'true'); loadReport().catch((e) => toast(e.message)); };
+$('login').onsubmit = async (e) => { e.preventDefault(); $('login-err').textContent = ''; try { await api('/login', 'POST', { password: $('pw').value }); $('pw').value = ''; await boot(); } catch (x) { $('login-err').textContent = x.message; } };
+$('logout').onclick = () => act($('logout'), async () => { await api('/logout', 'POST', {}); location.hash = ''; signedOut(); });
+addEventListener('hashchange', () => { if (!$('app').hidden) route(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+async function boot() { try { await loadMetrics(); $('login').hidden = true; $('app').hidden = false; await route(); } catch (e) { if (e.status !== 401) { signedOut(); $('login-err').textContent = e.message; } } }
+boot(); (async function loop() { await new Promise((r) => setTimeout(r, 3000)); await poll(); loop(); })();

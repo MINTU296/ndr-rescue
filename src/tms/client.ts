@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { config } from '../config.ts';
 import { log } from '../log.ts';
-import { RateLimiter } from './limiter.ts';
+import { RateLimiter, type Priority } from './limiter.ts';
 
 export type Slot = 'morning' | 'afternoon' | 'evening';
 export type Address = { line1: string; landmark?: string | null; city: string; pincode: string };
@@ -36,7 +36,7 @@ const limiterFor = (keyHash: string) => {
 };
 export const hashKey = (k: string) => createHash('sha256').update(k).digest('hex').slice(0, 16);
 
-type Opts = { body?: unknown; idempotencyKey?: string; background?: boolean; onRetry?: (n: number, why: string) => void };
+type Opts = { body?: unknown; idempotencyKey?: string; priority?: Priority; onRetry?: (n: number, why: string) => void };
 
 // Serviceability is the same for everyone, so one short-lived cache saves scarce requests.
 const pinCache = new Map<string, { at: number; v: { valid: boolean; serviceable: boolean } }>();
@@ -60,7 +60,7 @@ export class TmsClient {
     }
     let last = new TmsError(0, 'NETWORK', 'no attempt made', true);
     for (let attempt = 1; attempt <= config.tmsMaxAttempts; attempt++) {
-      await this.limiter.acquire(o.background);
+      await this.limiter.acquire(o.priority);
       let waitMs = Math.min(4000, 250 * 2 ** (attempt - 1)) * (0.5 + Math.random() / 2);
       try {
         const res = await fetch(this.base + path, {
@@ -102,7 +102,7 @@ export class TmsClient {
   }
 
   listNdr(page: number, status: 'open' | 'closed' = 'open', perPage = 50) {
-    return this.request<Page>('GET', `/v1/ndr?status=${status}&page=${page}&per_page=${perPage}`, { background: true });
+    return this.request<Page>('GET', `/v1/ndr?status=${status}&page=${page}&per_page=${perPage}`, { priority: 'background' });
   }
 
   /** Walks every page from `from` until next_page is null. */
@@ -125,8 +125,8 @@ export class TmsClient {
     }
   }
 
-  getShipment(awb: string, background = false) {
-    return this.request<Shipment>('GET', `/v1/shipments/${encodeURIComponent(awb)}`, { background });
+  getShipment(awb: string, priority: Priority = 'customer') {
+    return this.request<Shipment>('GET', `/v1/shipments/${encodeURIComponent(awb)}`, { priority });
   }
 
   async checkPincode(pin: string): Promise<{ valid: boolean; serviceable: boolean }> {
@@ -138,12 +138,12 @@ export class TmsClient {
     return v;
   }
 
-  write(awb: string, action: string, body: unknown, idempotencyKey: string, onRetry?: Opts['onRetry']) {
-    return this.request<Shipment>('POST', `/v1/shipments/${encodeURIComponent(awb)}/${action}`, { body, idempotencyKey, onRetry });
+  write(awb: string, action: string, body: unknown, idempotencyKey: string, onRetry?: Opts['onRetry'], priority: Priority = 'write') {
+    return this.request<Shipment>('POST', `/v1/shipments/${encodeURIComponent(awb)}/${action}`, { body, idempotencyKey, onRetry, priority });
   }
 
   registerWebhook(url: string) {
-    return this.request<unknown>('POST', '/v1/webhooks', { body: { url }, background: true });
+    return this.request<unknown>('POST', '/v1/webhooks', { body: { url }, priority: 'background' });
   }
 
   createSandboxNdr(reason_code: string, language: string, customer_name: string) {
