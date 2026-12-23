@@ -606,10 +606,11 @@ export const settledElsewhere = (id: string, s: Shipment) => withLock(`c:${id}`,
   save(c);
   return true;
 });
-export const giveUp = (id: string) => withLock(`c:${id}`, async () => {
+/** After a call without a result, `why` says how it went. If the customer wrote in the chat meanwhile (which clears the reminder), the agent keeps it. */
+export const giveUp = (id: string, why?: string) => withLock(`c:${id}`, async () => {
   const c = loadConv(id);
-  if (!c || c.status !== 'active') return;
-  markOps(c, c.last_customer_at ? 'customer stopped replying' : 'no reply after one reminder');
+  if (!c || c.status !== 'active' || (why && !c.reminded_at)) return;
+  markOps(c, why ?? (c.last_customer_at ? 'customer stopped replying' : 'no reply after one reminder'));
   c.st.handed = 'silence';
   save(c);
 });
@@ -691,17 +692,55 @@ export const opsWrite = (id: string, action: Exclude<Action, 'opt-out'>, body: R
   });
   return r.kind === 'rejected' ? `rejected: ${r.code}` : r.kind;
 });
-/** The customer told a person (for example on a call) to stop. Nothing is sent to them, not even a goodbye. */
-export const opsOptOut = (id: string) => withLock(`c:${id}`, async () => {
+/** The customer told a person to stop, or pressed 9 on a call. Nothing is sent to them, not even a goodbye. */
+export const opsOptOut = (id: string, source: 'desk' | 'phone' = 'desk', waitMs = config.replyCapSec * 1000) => withLock(`c:${id}`, async () => {
   const c = loadConv(id)!;
   if (c.status === 'opted_out') return;
   tx(() => {
     blockPhone(c);
     c.status = 'opted_out'; c.outcome = settled(c) ?? 'opted_out'; c.st.ask = 'none'; c.needs_ops = null; c.resolved_at ??= clock.now();
-    event(c, 'ops_action', { action: 'opt-out' }); event(c, 'opted_out', { source: 'desk' }); save(c);
+    if (source === 'desk') event(c, 'ops_action', { action: 'opt-out' });
+    event(c, 'opted_out', { source }); save(c);
   });
-  const r = await executeWrite(c.tenant, c.awb, c.id, 'opt-out', {}, config.replyCapSec * 1000);
+  const r = await executeWrite(c.tenant, c.awb, c.id, 'opt-out', {}, waitMs);
   if (r.kind !== 'queued') markTold(r.id);
+});
+
+// ---------- Phone calls (the call itself is in src/voice/calls.ts) ----------
+/** A key was pressed, so the customer has answered us. The call has already said the next thing, so nobody owes them a reply. */
+export const phoneHeard = (id: string) => withLock(`c:${id}`, async () => {
+  const c = loadConv(id)!;
+  if (c.status === 'opted_out') return;
+  c.last_customer_at = c.last_agent_at = clock.now(); save(c);
+});
+export const phonePerson = (id: string, why: string) => withLock(`c:${id}`, async () => {
+  const c = loadConv(id)!, held = c.status === 'human';
+  if (c.status === 'opted_out') return;
+  markOps(c, why);
+  if (held) c.status = 'human'; else post(c, 'agent', say(c.lang, 'handoff'));
+  save(c);
+});
+export type PhoneResult = 'done' | 'queued' | 'opted_out' | 'bad_date' | 'conflict' | 'person';
+/** What the customer confirmed on the phone: the same saved decision and the same TMS write as in the chat, which also gets the result in writing. */
+export const phoneWrite = (id: string, action: 'reattempt' | 'rto', body: Record<string, unknown>, waitMs: number) => withLock(`c:${id}`, async (): Promise<PhoneResult> => {
+  const c = loadConv(id)!, held = c.status === 'human';
+  if (c.status === 'opted_out') return 'opted_out';
+  const toDesk = (why: string, text: string) => { markOps(c, why); if (held) c.status = 'human'; post(c, 'agent', text); };
+  if (!brandConfig(c.brand).actions.includes(action)) { toDesk('confirmed on the phone, but not enabled for this brand', say(c.lang, 'handoff')); save(c); return 'person'; }
+  event(c, 'customer_confirmed', { by: 'phone', rto: action === 'rto', date: body.date, slot: body.slot });
+  const r = await executeWrite(c.tenant, c.awb, c.id, action, body, waitMs);
+  return tx((): PhoneResult => {
+    let out: PhoneResult = r.kind === 'rejected' ? 'person' : r.kind;
+    if (r.kind === 'done') post(c, 'agent', applyDone(c, action, body, r.shipment));
+    else if (r.kind === 'queued') { if (!held) c.status = 'waiting_tms'; c.st.ask = 'none'; c.st.draft = {}; }
+    else if (r.kind === 'opted_out') { c.status = 'opted_out'; c.outcome = settled(c) ?? 'opted_out'; c.st.ask = 'none'; event(c, 'opted_out', { source: 'TMS' }); }
+    else if (r.kind === 'conflict') toDesk('the TMS already has a different booking or status', [conflictText(c, r.shipment), say(c.lang, 'handoff')].filter(Boolean).join('\n'));
+    else if (r.code === 'BAD_DATE' || r.code === 'SLOT_PASSED') out = 'bad_date';
+    else toDesk(`the TMS rejected ${action}: ${r.code}`, say(c.lang, 'handoff'));
+    if (r.kind !== 'queued') markTold(r.id);
+    save(c);
+    return out;
+  });
 });
 /** The courier failed again, so a new chat starts. Two open chats would remind the customer twice. Returns false if a person is in the old one. */
 export async function supersede(tenant: string, awb: string): Promise<boolean> {

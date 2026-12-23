@@ -14,6 +14,12 @@ const EFFORTS = ['low', 'medium', 'high'] as const;
 const effort = (env.LLM_EFFORT || 'medium') as (typeof EFFORTS)[number];
 if (!EFFORTS.includes(effort)) throw new Error(`LLM_EFFORT must be one of ${EFFORTS.join(', ')}`);
 
+const phone = (k: string) => {
+  const v = (env[k] || '').replace(/[\s()-]/g, '');
+  if (v && !/^\+[1-9]\d{7,14}$/.test(v)) throw new Error(`${k} must look like +919800000000`);
+  return v;
+};
+
 export const config = {
   port: num('PORT', 8080),
   dbPath: env.DB_PATH || 'data/app.db',
@@ -48,5 +54,15 @@ export const config = {
   replyCapSec: num('REPLY_CAP_SEC', 12), // longest a customer waits on the TMS before we say "noted" and finish in the outbox
   evalReplyCapSec: num('EVAL_REPLY_CAP_SEC', 85), // the test hooks must answer after the write, but before a proxy cuts them off
   pollIntervalSec: num('POLL_INTERVAL_SEC', 60),
+  // Phone calls to customers who do not answer the chat. Off until all of this is set, see callsOff().
+  twilioSid: env.TWILIO_ACCOUNT_SID || '',
+  twilioToken: env.TWILIO_AUTH_TOKEN || '',
+  twilioFrom: phone('TWILIO_FROM'),
+  twilioBaseUrl: (env.TWILIO_BASE_URL || 'https://api.twilio.com').replace(/\/+$/, ''),
+  callTestNumber: phone('CALL_TEST_NUMBER'), // every call rings this phone instead of the customer's
+  callCustomers: flag('CALL_CUSTOMERS'), // without a test number: ring the customers themselves
+  autoCalls: flag('AUTO_CALLS'),
+  callsPerDay: num('CALLS_PER_DAY', 100),
+  callUsdPerMin: num('CALL_USD_PER_MIN', 0.05),
 };
 export type Config = typeof config;

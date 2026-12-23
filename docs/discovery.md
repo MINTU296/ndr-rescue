@@ -53,8 +53,8 @@ About 18% of cash-on-delivery orders fail on the first attempt. A 40-person desk
 "Rescued" in the console means **booked**. The sandbox has no delivery result, so re-attempt success needs a delivered event. To prove the drop in returns is ours, the desk keeps handling 10 to 20% of NDRs as today.
 
 ## Scope
-**In:** five failure reasons; English, Hindi, Hinglish, Tamil; TMS write-back; one reminder; console with takeover; per-brand settings.
-**Out:** real WhatsApp (business approval takes longer than 5 days), voice calls, refund decisions, courier routing, other languages.
+**In:** five failure reasons; English, Hindi, Hinglish, Tamil; TMS write-back; one reminder; console with takeover; per-brand settings. Added later: one automated phone call, answered with keys, when chat and reminder get no reply.
+**Out:** real WhatsApp (business approval takes longer than 5 days), phone calls that understand speech, refund decisions, courier routing, other languages.
 
 **Trade-offs**
 - *The LLM labels messages and never writes to customers.* Fixed replies read less naturally, but cannot promise a discount.

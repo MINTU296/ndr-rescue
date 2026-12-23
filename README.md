@@ -1,6 +1,6 @@
 # NDR rescue agent for Dellivery
 
-When a cash-on-delivery parcel cannot be delivered, this agent chats with the customer in English, Hindi, Hinglish or Tamil, fixes the problem, and writes the result to Dellivery's transport system (TMS). The NDR desk watches every chat, takes over when a person is needed, and can fix the delivery itself.
+When a cash-on-delivery parcel cannot be delivered, this agent chats with the customer in English, Hindi, Hinglish or Tamil, fixes the problem, and writes the result to Dellivery's transport system (TMS). If nobody answers the chat, it can phone the customer. The NDR desk watches every chat, takes over when a person is needed, and can fix the delivery itself.
 
 [Discovery note](docs/discovery.md) · [Walkthrough prep](docs/walkthrough.md)
 
@@ -21,7 +21,7 @@ The agent messages nobody until you turn on automatic outreach on the console's 
 
 ## The two screens
 **Desk console, `/ops`**
-- **Chats:** the ones that need a person come first, longest wait on top, with the customer's latest message. Search by name, AWB or full phone number. Open one to read it, take over, or fix it: book a delivery, correct the address (with a pincode check), send a payment link, return the order, or opt the customer out (this cannot be undone, the TMS has no call for it). Each fix goes through the same safe write-back as the agent.
+- **Chats:** the ones that need a person come first, longest wait on top, with the customer's latest message. Search by name, AWB or full phone number. Open one to read it, take over, or fix it: book a delivery, correct the address (with a pincode check), send a payment link, return the order, or opt the customer out (this cannot be undone, the TMS has no call for it). Once phone calls are set up, the desk can also call the customer from here. Each fix goes through the same safe write-back as the agent.
 - **Not contacted:** every failed parcel without a chat, with search and filters. Starting a chat in quiet hours asks first.
 - **Performance:** rescues, speed of first contact against the 30-minute promise (parcels still waiting count as late), reply rate, time to resolve, cost per rescue and return freight avoided, split by reason, brand and language.
 - **Brand rules:** tone, languages and allowed actions for each brand.
@@ -33,7 +33,8 @@ The agent messages nobody until you turn on automatic outreach on the console's 
 ```
 TMS --poll / webhook--> orchestrator --> agent <--> customer chat (/c/<token>)
  ^                          |              |
- |                       reminders         +--> LLM (optional, masked text, labels only)
+ |                       reminders,        +--> LLM (optional, masked text, labels only)
+ |                       phone call        |
  +---- write-back <---------+--------------+
         keys, retries, outbox              +--> timeline --> ops console (/ops)
 ```
@@ -44,6 +45,7 @@ TMS --poll / webhook--> orchestrator --> agent <--> customer chat (/c/<token>)
 | Conversation logic | `src/agent/engine.ts` |
 | Every sentence the agent can say | `src/agent/templates.ts` |
 | Understanding: dates, addresses, intents, LLM | `src/nlu/` |
+| Phone calls: steps, spoken lines, Twilio | `src/voice/` |
 | Polling, outreach, reminders | `src/orchestrator.ts` |
 | HTTP, test hooks, console API | `src/http/` |
 
@@ -57,6 +59,37 @@ TMS --poll / webhook--> orchestrator --> agent <--> customer chat (/c/<token>)
 
 **Personal data.** Names, numbers (also spelled out), emails, links, places and address clauses are hidden before the LLM sees a message (`src/nlu/mask.ts`). All 114 messages in our test list come out clean, in four languages; a rare name written in lower case could still slip through. Addresses are parsed locally. Logs contain no message text. The app's own database does store chats and customer details, which the desk needs; TMS keys in it are encrypted.
 
+## Phone calls
+For customers who answer neither the chat nor the reminder. An automated voice calls once, in English, Hindi or Tamil (Hinglish customers hear Hindi), and the customer presses keys:
+
+| Key | What happens |
+|---|---|
+| 1 | Pick a day and a time. The call reads it back, and books it only after a second key |
+| 2 | Return the order, also only after a second key |
+| 3 | A person from the desk takes over |
+| 9 | Stop all calls and messages, at any point in the call |
+
+- **Same safe path as the chat.** A booking or return uses the same saved key, retries and outbox, and is confirmed in the chat in writing. If the TMS is slow, the caller hears "noted" and gets the result in the chat.
+- **Keys only.** Nothing is recorded and no speech is read. Addresses are never taken by phone: that customer is offered a person instead of a slot.
+- **It never calls** at night, after an opt-out, or if the TMS already has a booking. By itself it also skips anyone who ever replied, and any phone called in the last 24 hours. No answer, a busy line or no choice sends the chat to the desk with the reason.
+- **Never two calls by accident.** Twilio cannot recognise a repeated request. So if its answer gets lost, the app does not try again.
+- **What Twilio gets:** the phone number and the spoken words, which name the brand but no customer, item, amount or address. Requests that Twilio did not sign are refused.
+
+**Try it without an account.** The phone is a page in your browser that rings, shows the words, reads them aloud if the browser has the voice, and takes your keys.
+```
+npm run mock-phone                                # prints the lines for .env, then open http://127.0.0.1:8091
+```
+Put those lines in `.env`, restart the app, open a chat in `/ops` and press "Call the customer".
+
+**Ring a real phone.**
+1. Create a Twilio account, get a voice number there, and allow calls to India in its geographic permissions.
+2. Deploy the app, because Twilio must be able to reach it. Outside Render, also set `PUBLIC_URL`.
+3. Set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM`, and `CALL_TEST_NUMBER` with your own phone.
+4. Press "Call the customer" in a chat. Your phone rings, not the customer's.
+5. `AUTO_CALLS=1` lets the app call by itself. With a test number that is one call a day, since it is always the same phone. `CALL_CUSTOMERS=1` without a test number rings real customers.
+
+**No real phone has rung yet.** All of this was tested against our own stand-in for Twilio (`mock/phone.ts`). A free Twilio trial calls only numbers you have verified, and its documentation is unclear on whether an app like this one may steer the call, so you may need to upgrade the account. If the log says `call_request_refused`, the signature did not match: check `PUBLIC_URL` and the token.
+
 ## Test hooks
 Set `EVAL_HOOKS=1`. They are open to anyone who has the URL, so leave them off in a real rollout.
 - `POST /api/eval/conversations` with `{"awb", "tms_api_key"}`
@@ -66,7 +99,7 @@ The TMS sandbox gives every test NDR the same phone number. So in these test cha
 
 ## Tests and accuracy
 ```
-npm test                    # 105 tests, including lost responses, TMS outages and crashes
+npm test                    # 138 tests, including lost responses, TMS outages, crashes and phone calls
 npm run eval                # scores conversations by the final state of a fake TMS
 npm run eval -- --faults    # same, with 10% errors and 30% of write responses lost
 npm run eval -- --save      # also updates eval/last-report.json
@@ -101,7 +134,7 @@ First run on the fourth set, with Sonnet, by what the customer wanted:
 So the weak spot is addresses. Every address is shown to the customer before it is saved, and the desk can correct it. If small differences in wording are allowed, the score is 93 with Sonnet and 90 without. The version before it scored 83 (89) with Sonnet on the same set.
 
 ## Cost per rescue
-The console shows the measured cost. Rules answer most messages for free. One full eval run with Claude Sonnet 5.6 at medium effort (all six sets, 757 conversations) made 45 calls and cost ₹17.57: about ₹0.39 a call and ₹0.07 per rescue. All 757 ended correctly, but we had already seen and fixed those conversations, so this shows that the LLM path works, not how accurate it is on new ones. WhatsApp fees are not included: set `CHANNEL_COST_INR`.
+The console shows the measured cost. Rules answer most messages for free. One full eval run with Claude Sonnet 5.6 at medium effort (all six sets, 757 conversations) made 45 calls and cost ₹17.57: about ₹0.39 a call and ₹0.07 per rescue. All 757 ended correctly, but we had already seen and fixed those conversations, so this shows that the LLM path works, not how accurate it is on new ones. WhatsApp fees are not included: set `CHANNEL_COST_INR`. A phone call costs about ₹4.50 for each started minute to an Indian mobile (Twilio's list price, December 2026) and is counted in the cost per rescue.
 
 The default is Claude Sonnet 5.6 at medium effort; change it with `LLM_MODEL` and `LLM_EFFORT`, and update the two price settings with it. If you switch to Claude Opus 5.6, clear it with Dellivery's legal team first: Anthropic requires 30-day retention of requests for that model.
 
@@ -131,7 +164,7 @@ The test hooks are open to anyone who has the URL, so set a spending limit on th
 | G2 settings per brand | Done | `config/brands.json`, Brand rules in `/ops` |
 | Bonus: pincode check | Done | Before any address write, by the agent and the desk |
 | Bonus: Hindi and Tamil script | Done | `src/agent/templates.ts` |
-| Bonus: outbound voice call | Not built | |
+| Bonus: outbound voice call | Built, tested with a pretend phone. No real phone has rung yet | `src/voice/`, `test/calls.test.ts`, "Phone calls" above |
 
 ## Known limits
 - One server only: SQLite and in-memory locks.
@@ -139,7 +172,9 @@ The test hooks are open to anyone who has the URL, so set a spending limit on th
 - "Rescued" means booked, not delivered. The sandbox has no delivery result.
 - The login limit counts tries per caller address. Behind a proxy set `TRUST_PROXY=1` (Render: automatic); without a proxy leave it at 0, or a caller could fake the address.
 - Webhook registration needs a public URL and has not been tested against the real TMS. Polling covers it.
-- Hindi and Tamil replies have not been checked by native speakers.
+- Hindi and Tamil texts, in the chat and on the phone, have not been checked by native speakers.
+- A phone call cannot tell a person from an answering machine. A machine presses no key, so the chat goes to the desk.
+- Rules for automated calls in India (consent, caller numbers, do-not-disturb lists) have to be cleared with Dellivery's legal team before real customers are called.
 - What you type in the console search travels in the web address, so a hosting provider may keep it in its access log.
 - Console access is one shared password, so the timeline shows that the desk acted, not who.
 - Return freight avoided is an estimate: rescues times `RTO_COST_INR`.

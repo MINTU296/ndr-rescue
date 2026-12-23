@@ -7,11 +7,14 @@ import { addEvent, all, get, loadNdr, phoneHash, run, saveTenant, upsertShipment
 import { chips } from '../agent/chips.ts';
 import { clock, DeskError, handleCustomer, loadConv, messagesOf, opsMessage, opsOptOut, opsWrite, release, startConversation, takeOver, type Conv } from '../agent/engine.ts';
 import { day, days, say, soundsLikePromise, when } from '../agent/templates.ts';
-import { clientFor, withLock } from '../agent/writeback.ts';
+import { clientFor, withLock, within } from '../agent/writeback.ts';
 import { log } from '../log.ts';
 import { checkDate, isoDay, openDays } from '../nlu/when.ts';
 import { contact, isQuiet, onWebhook, outreachOn, pilot, setOutreach, webhookSecret } from '../orchestrator.ts';
 import { TmsClient, TmsError, type Ndr, type Slot } from '../tms/client.ts';
+import { callInfo, callsOff, endCall, onTurn, startCall } from '../voice/calls.ts';
+import { hold } from '../voice/script.ts';
+import { fromTwilio } from '../voice/twilio.ts';
 import { metrics, report, type Scope } from './metrics.ts';
 
 const pub = fileURLToPath(new URL('../../public/', import.meta.url));
@@ -101,6 +104,28 @@ export function createApp() {
     void onWebhook(awb).catch((e) => log.warn('webhook_failed', { why: e.message }));
   });
 
+  // ---------- Phone calls: Twilio asks what to say next ----------
+  const calls = express.Router();
+  calls.use(express.urlencoded({ extended: false, limit: '32kb' }), (q, r, next) => {
+    if (callsOff()) return void r.status(404).end();
+    if (!fromTwilio(config.publicUrl + q.originalUrl, q.body ?? {}, str(q.headers['x-twilio-signature']))) { log.warn('call_request_refused', { why: 'the signature does not match PUBLIC_URL and TWILIO_AUTH_TOKEN' }); return void r.status(403).end(); }
+    next();
+  });
+  calls.post('/:id/status', async (q, r) => {
+    await endCall(str(q.params.id), str(q.body?.CallStatus), Number(str(q.body?.CallDuration)) || 0);
+    r.status(204).end();
+  });
+  calls.post('/:id/:turn', async (q, r) => {
+    const id = str(q.params.id), turn = Number(str(q.params.turn));
+    if (!Number.isInteger(turn) || turn < 0) return void r.status(404).end();
+    const work = onTurn(id, turn, str(q.body?.Digits), str(q.body?.CallSid)); work.catch((e) => log.error('call_step_failed', { why: e.message }));
+    // Twilio drops the call when we are slow, so after 4 seconds it is asked to come back for the answer.
+    let xml: string | null; try { xml = await within(4000, work); } catch { xml = hold(config.publicUrl + q.originalUrl); }
+    if (xml === null) return void r.status(404).end();
+    r.type('text/xml').send(xml);
+  });
+  app.use('/webhooks/voice', calls);
+
   // ---------- Ops console ----------
   const session = () => createHmac('sha256', config.appSecret).update(`ops:${config.opsPassword}:${new Date().toISOString().slice(0, 10)}`).digest('hex');
   const fails = new Map<string, number[]>(); // per address, so one attacker cannot lock the desk out
@@ -128,6 +153,7 @@ export function createApp() {
   };
   ops.get('/metrics', (_q, r) => r.json({
     ...metrics({}, pilot.tenant), quiet: isQuiet(clock.now()), quiet_hours: [config.quietStart, config.quietEnd],
+    phone: { on: !callsOff(), auto: config.autoCalls, test: config.callTestNumber.slice(-4) },
     pilot: { on: Boolean(pilot.tenant), auto: outreachOn(), last_sync: pilot.lastSync, error: pilot.lastError, total: pilot.total, seen: get('SELECT COUNT(*) AS n FROM shipments WHERE tenant = ?', pilot.tenant)!.n },
     brands: all('SELECT DISTINCT brand FROM shipments ORDER BY brand').map((b) => b.brand),
   }));
@@ -201,7 +227,7 @@ export function createApp() {
       booked: c.st.booked, returning: c.st.rtoDone, address_done: c.st.addressDone, prepaid_done: c.st.prepaidDone,
       draft: { date: d.date, slot: d.slot, line1: d.line1, landmark: d.landmark, pincode: d.pincode, prepaid: d.prepaid, rto: d.rto, call_first: d.callFirst },
       customer: { name: n.customer.name, phone: maskPhone(n.customer.phone) }, address: fixed ? { city: n.address.city, ...JSON.parse(fixed.body) } : n.address, amount: n.cod_amount, items: n.items, remark: n.courier_remark, attempt_no: n.attempt_no, attempted_at: n.attempted_at,
-      open_slots: openSlots(), canned: canned(c),
+      open_slots: openSlots(), canned: canned(c), call: callInfo(c),
       messages: messagesOf(c.id), timeline: all('SELECT at, type, detail FROM events WHERE tenant=? AND awb=? ORDER BY id', c.tenant, c.awb).map((e) => ({ ...e, detail: JSON.parse(e.detail) })),
     });
   });
@@ -211,6 +237,11 @@ export function createApp() {
     if (c.status === 'opted_out') return void r.status(409).json({ error: 'Customer opted out' });
     addEvent(c.tenant, c.awb, c.id, 'phone_shown', {}, clock.now());
     r.json({ phone: loadNdr(c.tenant, c.awb)!.customer.phone });
+  });
+  ops.post('/conversations/:id/call', async (q, r) => {
+    const c = conv(q, r); if (!c) return;
+    if (!config.callTestNumber && isQuiet(clock.now())) return void r.status(409).json({ error: `It is between ${config.quietStart}:00 and ${config.quietEnd}:00, when we do not call customers.` });
+    await startCall(c.id, 'desk'); r.json({ ok: true });
   });
   ops.get('/conversations/:id/tms', async (q, r) => { const c = conv(q, r); if (c) r.json(await clientFor(c.tenant).getShipment(c.awb)); });
   ops.post('/conversations/:id/takeover', async (q, r) => { const c = conv(q, r); if (!c) return; await takeOver(c.id); r.json({ ok: true }); });

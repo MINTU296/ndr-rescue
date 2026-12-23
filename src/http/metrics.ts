@@ -19,11 +19,13 @@ export function metrics(scope: Scope = {}, tenant = '') {
   const [W, p] = where(scope);
   const r = get(`SELECT ${COUNTS}, SUM(c.cost_inr) AS llm_inr, SUM(c.llm_calls) AS llm_calls FROM conversations c WHERE ${W}`, ...p)!;
   const mins = all(`SELECT (c.resolved_at - c.contacted_at) / 60000.0 AS m FROM conversations c WHERE ${W} AND c.resolved_at IS NOT NULL AND c.outcome IN ('reattempt','rto') ORDER BY m`, ...p).map((x) => x.m as number);
-  const cost = (r.llm_inr ?? 0) + r.contacted * config.channelCostInr;
+  const calls = get(`SELECT COUNT(*) AS made, COALESCE(SUM(k.answered_at IS NOT NULL),0) AS answered, COALESCE(SUM(k.result IN ('booked','waiting') AND c.outcome = 'reattempt'),0) AS booked, COALESCE(SUM(k.result IN ('returned','waiting') AND c.outcome = 'rto'),0) AS returned, COALESCE(SUM(k.cost_inr),0) AS cost_inr
+    FROM calls k JOIN conversations c ON c.id = k.conv WHERE ${W} AND COALESCE(k.result,'') != 'failed'`, ...p)!;
+  const cost = (r.llm_inr ?? 0) + r.contacted * config.channelCostInr + calls.cost_inr;
   return {
     contacted: r.contacted, replied: r.replied, resolved: r.resolved, rescued: r.rescued, rto: r.rto, opted_out: r.opted_out, with_desk: r.with_desk,
     rescued_pct: r.contacted ? (100 * r.rescued) / r.contacted : null, median_minutes: median(mins),
-    cost_inr: cost, cost_per_rescue_inr: r.rescued ? cost / r.rescued : null, llm_calls: r.llm_calls ?? 0,
+    cost_inr: cost, cost_per_rescue_inr: r.rescued ? cost / r.rescued : null, llm_calls: r.llm_calls ?? 0, calls,
     waiting: get(`SELECT COUNT(*) AS n FROM shipments WHERE tenant = ? AND outreach = 'pending'`, tenant)!.n,
   };
 }

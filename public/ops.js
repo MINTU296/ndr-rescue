@@ -5,6 +5,8 @@ const STATUS = { needs_ops: 'Needs you', human: 'You have it', active: 'With age
 const OUTCOME = { reattempt: 'Delivery booked', rto: 'Being returned', opted_out: 'Opted out', already_booked: 'Already booked', abusive: 'Closed politely', superseded: 'Replaced by a newer chat' };
 const LANG = { en: 'English', hinglish: 'Hinglish', hi: 'Hindi', ta: 'Tamil' }, ACTION = { reattempt: 'Book delivery', address: 'Correct address', prepaid: 'Switch to online payment', rto: 'Confirm return' };
 const WRITE = { reattempt: 'delivery', address: 'address', 'payment-mode': 'online payment', rto: 'return', 'opt-out': 'opt-out' }, SLOT = { morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening' };
+const CALL = { booked: 'booked a delivery', returned: 'confirmed the return', waiting: 'confirmed, the TMS was slow', person: 'asked for a person', stopped: 'asked us to stop', settled: 'was already settled', no_choice: 'picked up but chose nothing', no_answer: 'did not pick up', failed: 'the call could not be placed', unknown: 'we do not know if it got through' };
+const PRESSED = { deliver: 'new delivery', rto: 'return', person: 'a person', stop: 'stop all contact', menu: 'back', yes: 'confirm' };
 const inr = (n) => '₹' + Number(n).toLocaleString('en-IN', { maximumFractionDigits: 0 }), num = (n) => Number(n).toLocaleString('en-IN');
 const time = (t) => new Date(t).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }), clock = (t) => new Date(t).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
 const dayName = (iso) => new Date(iso + 'T00:00:00Z').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
@@ -35,14 +37,16 @@ const drawn = new WeakMap(); const part = (node, data, make) => { const sig = JS
 const EVENTS = {
   ndr_received: (d) => `Delivery attempt ${d.attempt_no} failed: ${d.remark}`, conversation_started: (d) => `Agent started the chat in ${LANG[d.language]}`, customer_message: () => 'Customer wrote',
   understood: (d) => { const x = [...d.flags.map((f) => f.replaceAll('_', ' ')), d.date, d.slot, d.yes && 'yes', d.no && 'no', d.address && 'address'].filter(Boolean); return `Agent understood: ${x.join(', ') || 'unclear'}${d.by === 'llm' ? ' (AI model)' : ''}`; },
-  pincode_checked: (d) => `Pincode ${d.pincode}: ${d.serviceable ? 'we deliver there' : d.valid ? 'we do not deliver there' : 'not valid'}`, customer_confirmed: () => 'Customer confirmed',
+  pincode_checked: (d) => `Pincode ${d.pincode}: ${d.serviceable ? 'we deliver there' : d.valid ? 'we do not deliver there' : 'not valid'}`, customer_confirmed: (d) => `Customer confirmed${d.by === 'phone' ? ' on the phone' : ''}`,
+  call_started: (d) => `${d.by === 'desk' ? 'Desk started a phone call' : 'No reply, so we call the customer'}${d.test ? ' (test number)' : ''}`, call_answered: () => 'Picked up the phone', call_key: (d) => `Pressed a key: ${PRESSED[d.pick] ?? (SLOT[d.pick] ? d.pick : dayName(d.pick))}`,
+  call_ended: (d) => `Phone call over: ${CALL[d.result] ?? d.result}${d.why ? ` (${d.why})` : ''}${d.seconds ? `, ${d.seconds} seconds` : ''}`,
   tms_write_started: (d) => `Saving the ${WRITE[d.action]} in the TMS`, tms_write_retry: () => 'TMS did not answer. Sent again with the same key, so it cannot double-book', tms_write_done: (d) => `TMS saved the ${WRITE[d.action]}${d.date ? `: ${dayName(d.date)}, ${d.slot}` : ''}${d.note ? ` (${d.note})` : ''}`,
   tms_write_queued: (d) => `TMS is down. The ${WRITE[d.action]} will be retried`, tms_write_rejected: (d) => `TMS rejected the ${WRITE[d.action]}: ${d.code}`, tms_write_skipped: (d) => `Not saved: TMS already says ${d.tms_status}`,
-  reminder_sent: () => 'Reminder sent', handed_to_ops: (d) => `Handed to the desk: ${d.why}`, asked_desk_again: (d) => `Still waiting for the desk: ${d.why}`, tms_write_replaced: (d) => `Not sent: the customer changed the ${WRITE[d.action]} before the TMS answered`, resolved: (d) => `Resolved: ${OUTCOME[d.outcome] ?? d.outcome}`, closed_politely: () => 'Closed politely', opted_out: (d) => `Customer opted out${d.source === 'desk' ? ', recorded by the desk' : d.source === 'another chat' ? ' in another chat' : ''}`, not_contacted: (d) => `Not contacted: ${d.why}`,
+  reminder_sent: () => 'Reminder sent', handed_to_ops: (d) => `Handed to the desk: ${d.why}`, asked_desk_again: (d) => `Still waiting for the desk: ${d.why}`, tms_write_replaced: (d) => `Not sent: the customer changed the ${WRITE[d.action]} before the TMS answered`, resolved: (d) => `Resolved: ${OUTCOME[d.outcome] ?? d.outcome}`, closed_politely: () => 'Closed politely', opted_out: (d) => `Customer opted out${d.source === 'desk' ? ', recorded by the desk' : d.source === 'phone' ? ' on the phone' : d.source === 'another chat' ? ' in another chat' : ''}`, not_contacted: (d) => `Not contacted: ${d.why}`,
   tms_changed: (d) => `The TMS had changed: ${d.next_attempt ? `${dayName(d.next_attempt.date)}, ${d.next_attempt.slot}` : d.tms_status}`, stop_checked: () => 'Asked if the customer wants no more messages', message_recovered: () => 'Message picked up again after a restart',
   taken_over: () => 'A person took over', released_to_agent: () => 'Given back to the agent', ops_message: () => 'Desk wrote', ops_action: (d) => `Desk action: ${WRITE[d.action]}`, phone_shown: () => 'Desk looked up the phone number', failed_again: () => 'Failed again while a person has this chat', superseded: () => 'Failed again. A new chat replaces this one',
 };
-const KEY = new Set(['resolved', 'tms_write_done', 'conversation_started', 'customer_confirmed']), WARN = new Set(['ndr_received', 'handed_to_ops', 'tms_write_queued', 'tms_write_rejected', 'tms_write_skipped', 'tms_write_retry', 'opted_out', 'failed_again']);
+const KEY = new Set(['resolved', 'tms_write_done', 'conversation_started', 'customer_confirmed', 'call_answered']), WARN = new Set(['ndr_received', 'handed_to_ops', 'tms_write_queued', 'tms_write_rejected', 'tms_write_skipped', 'tms_write_retry', 'opted_out', 'failed_again']);
 
 // ---------- Side rail ----------
 async function loadMetrics() {
@@ -50,6 +54,7 @@ async function loadMetrics() {
   const badge = (id, n) => { $(id).hidden = !n; $(id).textContent = num(n); };
   badge('n-desk', M.with_desk); badge('n-waiting', M.waiting); document.title = M.with_desk ? `(${M.with_desk}) NDR desk` : 'NDR desk';
   $('outreach-state').textContent = !p.on ? '' : !p.auto ? 'Automatic outreach is off' : M.quiet ? `Outreach paused until ${M.quiet_hours[1]}:00` : 'Automatic outreach is on';
+  $('phone-state').textContent = !M.phone.on ? '' : M.phone.test ? `Phone calls ring the test number ••${M.phone.test}` : M.phone.auto ? 'Automatic phone calls are on' : 'Phone calls: only when you start one';
   $('sync').className = p.error || !p.on ? 'bad' : '';
   $('sync').textContent = !p.on ? 'No TMS key set, so no failed deliveries come in' : p.error ? `TMS sync failing, trying again: ${p.error}` : p.last_sync ? `TMS checked ${since(p.last_sync)} ago` : `Loading failed deliveries: ${num(p.seen)}${p.total ? ` of ${num(p.total)}` : ''}`;
   $('waiting-note').textContent = !p.on ? 'Set TMS_API_KEY to load failed deliveries.' : p.auto ? `The agent messages these on its own, newest failure first${M.quiet_hours[0] === M.quiet_hours[1] ? '.' : `, but never between ${M.quiet_hours[0]}:00 and ${M.quiet_hours[1]}:00.`}` : 'Automatic outreach is off. Turn it on, or start chats one by one.';
@@ -85,7 +90,7 @@ function nothing(counts) {
 }
 
 // ---------- One chat ----------
-const box = { bar: el('div', { className: 'bar' }), why: el('div'), log: el('div', { className: 'log', tabIndex: 0 }), compose: el('div') }, side = { brief: el('section'), ship: el('section'), acts: el('section'), tl: el('section') };
+const box = { bar: el('div', { className: 'bar' }), why: el('div'), log: el('div', { className: 'log', tabIndex: 0 }), compose: el('div') }, side = { brief: el('section'), ship: el('section'), phone: el('section'), acts: el('section'), tl: el('section') };
 box.log.setAttribute('aria-label', 'Messages');
 const loadConv = latest((id) => (id ? api('/conversations/' + id) : null), (c, id) => {
   if (id !== cur) return;
@@ -117,6 +122,15 @@ const loadConv = latest((id) => (id ? api('/conversations/' + id) : null), (c, i
     const copy = el('button', { className: 'plain', textContent: 'Copy link' }); copy.onclick = () => act(copy, async () => { await navigator.clipboard.writeText(new URL(c.chat_url, location.href).href); toast('Link copied. Anyone who has it can read this chat, so send it only to the customer.'); });
     return [el('h3', { textContent: 'Shipment' }), facts([['AWB', c.awb], ['Order', c.items.map((i) => i.name + (i.qty > 1 ? ` × ${i.qty}` : '')).join(', ')], c.prepaid_done ? ['To pay', `${inr(c.amount)}, by payment link`] : ['To collect', inr(c.amount)], ['Failed', `Attempt ${c.attempt_no}, ${time(c.attempted_at)}`], ['Courier says', c.remark], ['Address', [a.line1, a.landmark, a.city, a.pincode].filter(Boolean).join(', ')], ['Phone', el('span', {}, phone, !out && show)],
       c.channel === 'web' && ['Chat', el('span', {}, el('a', { href: c.chat_url, target: '_blank', rel: 'noopener', textContent: 'Open' }), ' or ', copy)]])];
+  });
+  side.phone.hidden = !c.call.live && !c.call.last && !c.call.possible;
+  part(side.phone, [id, c.call], () => {
+    const k = c.call, b = el('button', { textContent: 'Call the customer' }), text = (t) => el('p', { className: 'meta', textContent: t });
+    b.onclick = () => act(b, async () => {
+      if (!(await confirmBox('Call this customer now?', `${k.test ? `This rings the test number ending in ${k.test}, not the customer. ` : ''}An automated voice offers a new delivery, a return or help from a person. They answer with the phone keys.`, 'Call now'))) return;
+      try { await api(path + '/call', 'POST', {}); toast('Calling now.'); } finally { await again(); }
+    });
+    return [el('h3', { textContent: 'Phone call' }), k.live ? el('p', { className: 'calling', role: 'status', textContent: 'Calling now. The keys they press show up in the timeline.' }) : null, k.last && !k.live ? text(`Last call, ${time(k.last.at)}: ${CALL[k.last.result]}${k.last.seconds ? `, ${k.last.seconds} seconds` : ''}.`) : null, !k.live && k.possible ? (k.off ? text(k.off) : b) : null];
   });
   part(side.acts, [id, out, c.returning, c.open_slots], () => (out ? [el('h3', { textContent: 'Customer opted out' }), el('p', { className: 'meta', textContent: 'Do not message or book anything for this customer.' })] : actions(c, path, again)));
   part(side.tl, [id, c.timeline], () => [el('h3', { textContent: 'Timeline' }), el('ol', { className: 'tl' }, ...c.timeline.toReversed().map((e) => el('li', { className: KEY.has(e.type) ? 'key' : WARN.has(e.type) ? 'warn' : '' }, (EVENTS[e.type] ?? (() => e.type.replaceAll('_', ' ')))(e.detail), el('div', { className: 'meta', textContent: time(e.type === 'ndr_received' && Date.parse(e.detail.attempted_at) || e.at) }))))]);
@@ -183,6 +197,7 @@ const loadReport = latest(() => api('/report?' + new URLSearchParams({ days: $('
       target('Customers who reply', `${pct(r.replied, r.contacted)}%`, 'above 35%, the desk by phone', r.replied / r.contacted > 0.35),
       target('Time to resolve, median', r.median_minutes === null ? null : span(r.median_minutes), 'under 2 h', r.median_minutes === null ? null : r.median_minutes < 120),
       target('Cost per rescue', r.cost_per_rescue_inr === null ? null : `₹${r.cost_per_rescue_inr.toFixed(2)}`, 'under ₹10', r.cost_per_rescue_inr === null ? null : r.cost_per_rescue_inr < 10)))),
+      r.calls.made ? el('p', { className: 'note', textContent: `Phone calls: ${num(r.calls.made)} made, ${num(r.calls.answered)} picked up, ${num(r.calls.booked)} booked a delivery, ${num(r.calls.returned)} confirmed a return. They cost ${inr(r.calls.cost_inr)}.` }) : null,
       el('p', { className: 'note', textContent: 'Rescued means a new delivery is booked. The RTO rate (target below 24%) and delivered re-attempts (target above 70%) cannot be shown until the TMS sends a “delivered” event.' })),
     el('div', {}, seg, el('div', { className: 'scroll' }, el('table', {}, head([{ reason: 'Reason', brand: 'Brand', lang: 'Language' }[dim]], ['Contacted', 1], ['Replied', 1], ['Returned', 1], ['With desk', 1], ['Rescued']), el('tbody', {}, ...r.by[dim].map((x) => { const m = el('i'); m.style.width = `${pct(x.rescued, x.contacted)}%`; return el('tr', {}, el('th', { scope: 'row', textContent: names[dim][x.name] ?? x.name }), ...[x.contacted, x.replied, x.rto, x.with_desk].map((n) => el('td', { className: 'num', textContent: num(n) })), el('td', { className: 'state' }, el('span', { className: 'meter' }, m), `${num(x.rescued)} (${pct(x.rescued, x.contacted)}%)`)); }))))),
     top ? el('div', {}, el('h3', { textContent: 'Why chats went to the desk' }), el('dl', { className: 'why-list' }, ...r.handoffs.map((h) => el('div', {}, el('dt', { textContent: h.why[0].toUpperCase() + h.why.slice(1) }), el('dd', {}, ...bar(h.n, top, num(h.n))))))) : null];

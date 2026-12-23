@@ -39,6 +39,14 @@ CREATE INDEX IF NOT EXISTS wr_awb ON writes(tenant, awb, id);
 CREATE TABLE IF NOT EXISTS opt_outs (tenant TEXT NOT NULL, phone_hash TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (tenant, phone_hash));
 CREATE TABLE IF NOT EXISTS brand_config (brand TEXT PRIMARY KEY, json TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS calls (
+  id TEXT PRIMARY KEY, conv TEXT NOT NULL, kind TEXT NOT NULL, phone_hash TEXT NOT NULL, lang TEXT NOT NULL, sid TEXT,
+  step TEXT NOT NULL DEFAULT 'menu', offer TEXT NOT NULL DEFAULT '{}', date TEXT, slot TEXT, turn INTEGER NOT NULL DEFAULT 0, misses INTEGER NOT NULL DEFAULT 0, xml TEXT,
+  created_at INTEGER NOT NULL, answered_at INTEGER, ended_at INTEGER, result TEXT, seconds INTEGER NOT NULL DEFAULT 0, cost_inr REAL NOT NULL DEFAULT 0);
+-- Twilio has no idempotency key. So the database itself makes sure that a chat calls by itself only once, and that a phone never rings twice at the same time.
+CREATE UNIQUE INDEX IF NOT EXISTS call_once ON calls(conv) WHERE kind = 'auto';
+CREATE UNIQUE INDEX IF NOT EXISTS call_live ON calls(phone_hash) WHERE ended_at IS NULL;
+CREATE INDEX IF NOT EXISTS call_conv ON calls(conv, created_at);
 `);
 // Columns added after the first release. Existing rows count as finished.
 const addColumn = (table: string, col: string, def: string) => {

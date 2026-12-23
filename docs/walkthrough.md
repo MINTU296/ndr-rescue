@@ -4,9 +4,10 @@
 1. `/ops`: open the chat that has waited longest under "Needs you". Take over, then use "Fix it yourself" to book a delivery.
 2. "Not contacted": start a chat, then open its link on a phone. Book in Hinglish by typing or tapping, and change your mind before confirming.
 3. In the console, show the timeline: understood, confirmed, TMS retry with the same key, saved.
-4. Take over a chat and type "10% off". It is blocked.
-5. `npm run eval -- --faults`: every conversation still ends right with 30% of write responses lost.
-6. "Performance": contact within 30 minutes, cost per rescue, freight avoided, and which reasons go to the desk. Say that rescued means booked, not delivered.
+4. Phone call: with `npm run mock-phone` running, press "Call the customer" in a chat, pick up in the browser, press 1, 2, 3 and then 1. The booking shows in the timeline and in the chat.
+5. Take over a chat and type "10% off". It is blocked.
+6. `npm run eval -- --faults`: every conversation still ends right with 30% of write responses lost.
+7. "Performance": contact within 30 minutes, cost per rescue, freight avoided, and which reasons go to the desk. Say that rescued means booked, not delivered.
 
 ## Role-play: explaining a wrong reschedule to Ritu
 Say what happened, the effect, the cause, the fix, in that order. Example:
@@ -24,7 +25,9 @@ Do not blame the customer for saying "ok". Do not say "the AI made a mistake". O
 
 **Why rules first?** Most replies are "kal shaam" or "yes". Rules answer those free, instantly, and when the LLM is down.
 
-**What did you leave out?** Real WhatsApp, voice, and proving RTO reduction. WhatsApp needs business approval. A voice call could be shown with a Twilio test account, and it would help the 38% who did not pick up. We left it out on purpose: speech in four languages is a second way to misread people, and we wanted the write-back right first. Proving fewer returns needs a delivered event and a control group.
+**What did you leave out?** Real WhatsApp, calls that understand speech, and proving RTO reduction. WhatsApp needs business approval. Our phone call takes keys only, on purpose: speech in four languages is a second way to misread people. Proving fewer returns needs a delivered event and a control group.
+
+**Does the phone call work on a real phone?** Not shown yet, unless you have set up Twilio before this meeting. It runs against our own stand-in, which signs its requests and refuses wrong ones as Twilio does. To show it: `npm run mock-phone`, open a chat in `/ops`, press "Call the customer", and pick up in the browser. It helps the customers who read no messages, and it costs about ₹4.50 a started minute, so it comes after the chat and the reminder, once.
 
 **18% fail but 31% come back. How?** Those cannot share the same base. We ask Ritu before week 1 and measure both until then. See the discovery note.
 

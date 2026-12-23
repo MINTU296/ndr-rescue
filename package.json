@@ -10,6 +10,7 @@
     "start": "node src/server.ts",
     "dev": "node --watch --env-file-if-exists=.env src/server.ts",
     "mock-tms": "node mock/server.ts",
+    "mock-phone": "node mock/phone-server.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-concurrency=4 \"test/*.test.ts\"",
     "eval": "node --env-file-if-exists=.env eval/run.ts",

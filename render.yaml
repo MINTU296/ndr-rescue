@@ -18,3 +18,5 @@ services:
       - { key: OPS_PASSWORD, generateValue: true }
       - { key: TMS_API_KEY, sync: false }        # Render asks for these two when you deploy
       - { key: ANTHROPIC_API_KEY, sync: false }
+      # Phone calls are optional. Add TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM and CALL_TEST_NUMBER
+      # by hand under Environment (see "Phone calls" in the README). PUBLIC_URL is not needed on Render.

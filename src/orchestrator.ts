@@ -5,6 +5,7 @@ import { clock, giveUp, remind, settledElsewhere, startConversation, supersede, 
 import { clientFor, settlePending, withLock } from './agent/writeback.ts';
 import { istNow } from './nlu/when.ts';
 import { TmsClient, type Ndr } from './tms/client.ts';
+import { callNext, sweepCalls } from './voice/calls.ts';
 
 export const pilot = { tenant: '', lastSync: 0, lastError: '', lastPage: 1, total: 0 };
 const inPilot = (brand: string) => config.pilotBrands.length === 0 || config.pilotBrands.includes(brand);
@@ -82,7 +83,7 @@ export async function outreach(limit = 5) {
   }
 }
 
-/** One reminder, then the desk. Reminders respect quiet hours; handing over to the desk does not message anyone. */
+/** One reminder, then one phone call if calls are on, then the desk. Reminders and calls respect quiet hours; handing over to the desk contacts nobody. */
 export async function followUps(now = clock.now()) {
   const R = config.reminderAfterMin * 60_000, H = config.handoffAfterMin * 60_000;
   if (!isQuiet(now)) {
@@ -94,7 +95,7 @@ export async function followUps(now = clock.now()) {
       await remind(c.id);
     }
   }
-  for (const c of all(`SELECT id FROM conversations WHERE status='active' AND reminded_at < ?`, now - H)) await giveUp(c.id);
+  for (const c of all(`SELECT id FROM conversations WHERE status='active' AND reminded_at < ?`, now - H)) if (!(await callNext(c.id, isQuiet(now)))) await giveUp(c.id);
 }
 
 export async function drainOutbox() {
@@ -112,11 +113,12 @@ const loop = (name: string, ms: number, fn: () => Promise<unknown>) => {
 export function startLoops() {
   loop('outbox', 5_000, drainOutbox);
   loop('follow_ups', 20_000, () => followUps());
+  loop('calls', 30_000, () => sweepCalls());
   if (!pilot.tenant) return;
   let n = 0;
   loop('sync', config.pollIntervalSec * 1000, () => sync(n++ % 30 === 0));
   loop('outreach', 3_000, () => outreach());
-  if (config.publicUrl) void clientFor(pilot.tenant).registerWebhook(`${config.publicUrl}/webhooks/tms/${webhookSecret()}`).catch((e) => log.warn('webhook_register_failed', { why: e.message }));
+  if (config.publicUrl.startsWith('https://')) void clientFor(pilot.tenant).registerWebhook(`${config.publicUrl}/webhooks/tms/${webhookSecret()}`).catch((e) => log.warn('webhook_register_failed', { why: e.message }));
 }
 import { createHmac } from 'node:crypto';
 export const webhookSecret = () => createHmac('sha256', config.appSecret).update('webhook').digest('hex').slice(0, 32);
