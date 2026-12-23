@@ -1,7 +1,7 @@
 import { config } from './config.ts';
 import { addEvent, all, get, isSuppressed, run, saveSetting, saveTenant, setting, tx, upsertShipment } from './db.ts';
 import { log } from './log.ts';
-import { clock, giveUp, remind, startConversation, supersede, tellSettled } from './agent/engine.ts';
+import { clock, giveUp, remind, settledElsewhere, startConversation, supersede, tellSettled } from './agent/engine.ts';
 import { clientFor, settlePending, withLock } from './agent/writeback.ts';
 import { istNow } from './nlu/when.ts';
 import { TmsClient, type Ndr } from './tms/client.ts';
@@ -79,7 +79,13 @@ export async function outreach(limit = 5) {
 export async function followUps(now = clock.now()) {
   const R = config.reminderAfterMin * 60_000, H = config.handoffAfterMin * 60_000;
   if (!isQuiet(now)) {
-    for (const c of all(`SELECT id FROM conversations WHERE status='active' AND reminded_at IS NULL AND last_agent_at < ? AND (last_customer_at IS NULL OR last_customer_at <= last_agent_at)`, now - R)) await remind(c.id);
+    for (const c of all(`SELECT id, tenant, awb, channel FROM conversations WHERE status='active' AND reminded_at IS NULL AND last_agent_at < ? AND (last_customer_at IS NULL OR last_customer_at <= last_agent_at)`, now - R)) {
+      if (c.channel === 'web') {
+        try { if (await settledElsewhere(c.id, await clientFor(c.tenant).getShipment(c.awb, 'background'))) continue; }
+        catch (e) { log.warn('reminder_postponed', { awb: c.awb, why: (e as Error).message }); continue; } // tried again in 20 seconds
+      }
+      await remind(c.id);
+    }
   }
   for (const c of all(`SELECT id FROM conversations WHERE status='active' AND reminded_at < ?`, now - H)) await giveUp(c.id);
 }

@@ -28,9 +28,25 @@ export type Conv = {
 // Tests can move the clock; everything date-related reads it from here.
 export const clock = { now: () => Date.now() };
 
+const blocked = (c: Conv) => get('SELECT 1 AS x FROM opt_outs o JOIN shipments s ON s.tenant = o.tenant AND s.phone_hash = o.phone_hash WHERE s.tenant = ? AND s.awb = ?', c.tenant, c.awb);
+/** Blocks the phone number, and closes the customer's other open chats here and in the TMS. */
+function blockPhone(c: Conv) {
+  if (c.channel !== 'web') return; // the sandbox gives every test parcel the same phone
+  const hash = phoneHash(loadNdr(c.tenant, c.awb)!.customer.phone);
+  run('INSERT INTO opt_outs VALUES (?,?,?) ON CONFLICT DO NOTHING', c.tenant, hash, clock.now());
+  for (const o of all(`SELECT c.id, c.awb FROM conversations c JOIN shipments s ON s.tenant = c.tenant AND s.awb = c.awb WHERE c.tenant = ? AND s.phone_hash = ? AND c.id != ? AND c.channel = 'web' AND c.status IN ('active','waiting_tms','needs_ops','human')`, c.tenant, hash, c.id)) {
+    run(`UPDATE conversations SET status = 'opted_out', outcome = 'opted_out', needs_ops = NULL, resolved_at = ?, updated_at = ? WHERE id = ?`, clock.now(), clock.now(), o.id);
+    addEvent(c.tenant, o.awb, o.id, 'opted_out', { source: 'another chat' }, clock.now());
+    enqueue(c.tenant, o.awb, o.id, 'opt-out', {});
+  }
+}
 export function loadConv(id: string): Conv | null {
   const r = get('SELECT * FROM conversations WHERE id = ? OR token = ?', id, id);
-  return r ? ({ ...r, st: JSON.parse(r.state) } as Conv) : null;
+  if (!r) return null;
+  const c = { ...r, st: JSON.parse(r.state) } as Conv;
+  // STOP covers the phone number, so it also silences a chat about another parcel, whatever that chat was doing.
+  if (c.channel === 'web' && c.status !== 'opted_out' && blocked(c)) { c.status = 'opted_out'; c.outcome ??= 'opted_out'; c.needs_ops = null; c.st.ask = 'none'; }
+  return c;
 }
 function save(c: Conv) {
   run(`UPDATE conversations SET status=?, lang=?, state=?, outcome=?, needs_ops=?, contacted_at=?, last_customer_at=?, last_agent_at=?, reminded_at=?, resolved_at=?, updated_at=? WHERE id=?`,
@@ -486,12 +502,10 @@ class Turn {
   private async optOut(): Promise<string[]> {
     const { c } = this;
     // Suppress locally first: if the TMS is down the customer still never hears from us again.
-    if (c.channel === 'web') run('INSERT INTO opt_outs VALUES (?,?,?) ON CONFLICT DO NOTHING', c.tenant, phoneHash(this.ndr.customer.phone), clock.now());
     c.status = 'opted_out'; c.outcome = 'opted_out'; c.st.ask = 'none'; c.resolved_at = clock.now();
     const l = detectLang(this.raw);
     if (l) c.lang = pickLang(c, l);
-    event(c, 'opted_out');
-    save(c);
+    tx(() => { blockPhone(c); event(c, 'opted_out'); save(c); });
     await this.write('opt-out', {});
     return [this.say('opted_out')];
   }
@@ -546,6 +560,19 @@ export const remind = (id: string) => withLock(`c:${id}`, async () => {
   save(c);
   });
 });
+/** Before a reminder: the desk may have booked, returned or opted out this parcel in the TMS since. Returns true if there is nothing left to ask. */
+export const settledElsewhere = (id: string, s: Shipment) => withLock(`c:${id}`, async () => {
+  const c = loadConv(id);
+  if (!c || c.status !== 'active' || !(s.opted_out || s.next_attempt || /RTO/.test(s.status))) return c?.status !== 'active';
+  c.st.ask = 'none'; c.resolved_at ??= clock.now();
+  if (s.opted_out) { c.status = 'opted_out'; c.outcome = 'opted_out'; event(c, 'opted_out', { source: 'TMS' }); }
+  else {
+    c.status = 'resolved'; c.outcome ??= /RTO/.test(s.status) ? 'rto' : 'already_booked'; c.st.booked = s.next_attempt; c.st.rtoDone = /RTO/.test(s.status); c.st.draft = {};
+    event(c, 'tms_changed', { tms_status: s.status, next_attempt: s.next_attempt });
+  }
+  save(c);
+  return true;
+});
 export const giveUp = (id: string) => withLock(`c:${id}`, async () => {
   const c = loadConv(id);
   if (!c || c.status !== 'active') return;
@@ -593,7 +620,8 @@ export const release = (id: string) => withLock(`c:${id}`, async () => {
   const c = loadConv(id)!;
   if (c.status !== 'human') return;
   c.status = c.st.booked || c.st.rtoDone ? 'resolved' : 'active'; c.needs_ops = null;
-  if (c.status === 'active' && c.st.ask === 'none') c.st.ask = 'when'; // taken over while a write was waiting c.reminded_at = null; c.last_agent_at = clock.now();
+  if (c.status === 'active' && c.st.ask === 'none') c.st.ask = 'when'; // taken over while a write was waiting
+  c.reminded_at = null; c.last_agent_at = clock.now(); // the customer gets the full waiting time again
   event(c, 'released_to_agent'); save(c);
 });
 export const opsMessage = (id: string, text: string) => withLock(`c:${id}`, async () => {
@@ -624,7 +652,7 @@ export const opsOptOut = (id: string) => withLock(`c:${id}`, async () => {
   const c = loadConv(id)!;
   if (c.status === 'opted_out') return;
   tx(() => {
-    if (c.channel === 'web') run('INSERT INTO opt_outs VALUES (?,?,?) ON CONFLICT DO NOTHING', c.tenant, phoneHash(loadNdr(c.tenant, c.awb)!.customer.phone), clock.now());
+    blockPhone(c);
     c.status = 'opted_out'; c.outcome = 'opted_out'; c.st.ask = 'none'; c.needs_ops = null; c.resolved_at = clock.now();
     event(c, 'ops_action', { action: 'opt-out' }); event(c, 'opted_out', { source: 'desk' }); save(c);
   });

@@ -3,8 +3,8 @@ import { z } from 'zod';
 import { config } from '../config.ts';
 import { log } from '../log.ts';
 import type { Ndr } from '../tms/client.ts';
-import { looksLikeAddress } from './address.ts';
-import type { Flag, Nlu } from './rules.ts';
+import { looksLikeAddress, mentionsPlace } from './address.ts';
+import { understandRules, type Flag, type Nlu } from './rules.ts';
 import { clean, type Lang } from './text.ts';
 import { isoDay, weekday } from './when.ts';
 
@@ -22,10 +22,14 @@ export function maskForLlm(raw: string, ndr?: Ndr | null): string {
   // Once one clause looks like an address, everything between the first and last address-like clause goes too.
   const segs = t.split(/([,;:\n]|[.!?।]\s)/);
   const near = /\b(?:near|opposite|opp|behind|beside|next to|ke pa+s|ke sa+mne|ke (?:pe+|pi+)ch+h?e)\b|के (?:पास|सामने|पीछे)|அருகில்|எதிரில்|பின்னால்/iu;
-  const strong = segs.map((x) => looksLikeAddress(x) || near.test(x) || /\d{3}\s?\d{3}/.test(x));
+  const label = /(?:land\s*mark|address|\bpata|nishani|लैंडमार्क|निशानी|पता|லேண்ட்மார்க்|அடையாளம்|முகவரி)\s*$/iu; // "landmark: City Mall"
+  const strong = segs.map((x, i) => (segs[i - 1] === ':' && label.test(segs[i - 2]!)) || looksLikeAddress(x) || mentionsPlace(x) || near.test(x) || /\d{3}\s?\d{3}/.test(x));
   if (strong.some(Boolean)) {
     const hit = segs.map((x, i) => strong[i] || /\d/.test(x));
-    const from = hit.indexOf(true), to = hit.lastIndexOf(true);
+    const from = hit.indexOf(true); let to = hit.lastIndexOf(true);
+    // "House 45, Banjara Hills": a short clause right after it that says nothing else is part of the address.
+    const meansNothing = (x: string) => { const n = understandRules(x, Date.now()); return x.trim().split(/\s+/).length <= 4 && !n.flags.size && !n.yes && !n.no && !n.date && !n.slot; };
+    while (segs[to + 1]?.trim() === ',' && segs[to + 2] && meansNothing(segs[to + 2]!)) to += 2;
     t = [...segs.slice(0, from), ' [ADDRESS] ', ...segs.slice(to + 1)].join('');
   }
   t = t.replace(/\b(?:my name is|i am|this is|mera naam|naam)\s+(?!not\b|busy\b|at\b|on\b|out\b|the\b|a\b|in\b|free\b|travel)[A-Z][\p{L}]+(?:\s+[A-Z][\p{L}]+)?/gu, '[NAME]');

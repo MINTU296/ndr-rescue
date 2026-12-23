@@ -11,6 +11,7 @@ test('nothing personal survives masking', async () => {
   const { maskForLlm } = await import('../src/nlu/llm.ts');
   const cases = ['Hi I am Meenal Testkar call me on 9000012345', 'my number is +91 90000 12345', 'mail meenal.t@gmail.com', 'I live at Flat 302, Shanti Apartments, near SBI ATM 400021, come tomorrow', 'पता: B-17, ग्रीन पार्क, डाकघर के पास, ४०००२१', 'my name is Nakul Testwal and this is not mine', '999, Testing Lines is right'];
   for (const c of cases) assert.doesNotMatch(maskForLlm(c, NDR), /Meenal|Testkar|9000|90000|12345|gmail|302|Shanti|SBI|400021|B-17|डाकघर|Nakul|Testwal|Testing/i, maskForLlm(c, NDR));
+  for (const c of ['ரயில்வே கேட் பக்கத்துல வாங்க', 'எதிர்ல ஆவின் பூத் இருக்கு', 'paas mein Reliance Fresh hai, kal aana', 'पास में डाकघर है, कल आना', 'kovil kitta irukku', 'landmark: City Mall ok?', 'address: Lal Kothi', 'H.No 45, Street 7, Lal Kothi', 'पता: लाल कोठी, कल आना']) assert.doesNotMatch(maskForLlm(c, NDR), /ரயில்வே|ஆவின்|Reliance|डाकघर|kovil|City Mall|Lal Kothi|लाल/i, maskForLlm(c, NDR));
   assert.match(maskForLlm('I live at Flat 302, near SBI ATM, come tomorrow', NDR), /come tomorrow/);
 });
 

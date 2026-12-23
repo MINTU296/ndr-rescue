@@ -38,7 +38,7 @@ const EVENTS = {
   pincode_checked: (d) => `Pincode ${d.pincode}: ${d.serviceable ? 'we deliver there' : d.valid ? 'we do not deliver there' : 'not valid'}`, customer_confirmed: () => 'Customer confirmed',
   tms_write_started: (d) => `Saving the ${WRITE[d.action]} in the TMS`, tms_write_retry: () => 'TMS did not answer. Sent again with the same key, so it cannot double-book', tms_write_done: (d) => `TMS saved the ${WRITE[d.action]}${d.date ? `: ${dayName(d.date)}, ${d.slot}` : ''}${d.note ? ` (${d.note})` : ''}`,
   tms_write_queued: (d) => `TMS is down. The ${WRITE[d.action]} will be retried`, tms_write_rejected: (d) => `TMS rejected the ${WRITE[d.action]}: ${d.code}`, tms_write_skipped: (d) => `Not saved: TMS already says ${d.tms_status}`,
-  reminder_sent: () => 'Reminder sent', handed_to_ops: (d) => `Handed to the desk: ${d.why}`, resolved: (d) => `Resolved: ${OUTCOME[d.outcome] ?? d.outcome}`, closed_politely: () => 'Closed politely', opted_out: (d) => `Customer opted out${d.source === 'desk' ? ', recorded by the desk' : ''}`, not_contacted: (d) => `Not contacted: ${d.why}`,
+  reminder_sent: () => 'Reminder sent', handed_to_ops: (d) => `Handed to the desk: ${d.why}`, resolved: (d) => `Resolved: ${OUTCOME[d.outcome] ?? d.outcome}`, closed_politely: () => 'Closed politely', opted_out: (d) => `Customer opted out${d.source === 'desk' ? ', recorded by the desk' : d.source === 'another chat' ? ' in another chat' : ''}`, not_contacted: (d) => `Not contacted: ${d.why}`,
   tms_changed: (d) => `The TMS had changed: ${d.next_attempt ? `${dayName(d.next_attempt.date)}, ${d.next_attempt.slot}` : d.tms_status}`, stop_checked: () => 'Asked if the customer wants no more messages', message_recovered: () => 'Message picked up again after a restart',
   taken_over: () => 'A person took over', released_to_agent: () => 'Given back to the agent', ops_message: () => 'Desk wrote', ops_action: (d) => `Desk action: ${WRITE[d.action]}`, phone_shown: () => 'Desk looked up the phone number', failed_again: () => 'Failed again while a person has this chat', superseded: () => 'Failed again. A new chat replaces this one',
 };
@@ -123,7 +123,7 @@ const loadConv = latest((id) => (id ? api('/conversations/' + id) : null), (c, i
 });
 function compose(path, human, out, again) {
   if (out) return [];
-  if (!human) return el('div', { className: 'compose' }, el('div', { className: 'hand', textContent: 'The agent answers this chat. Take over to write yourself.' }));
+  if (!human) return el('div', { className: 'compose' }, el('div', { className: 'hand', textContent: C.status === 'needs_ops' ? 'This customer is waiting for a person. Take over to write to them.' : 'The agent answers this chat. Take over to write yourself.' }));
   const t = el('textarea', { id: 'reply', rows: 2, maxLength: 2000, placeholder: 'Write to the customer' }), b = el('button', { className: 'primary', textContent: 'Send' }), s = el('select', {}, el('option', { value: '', textContent: 'Ready answers in the customer’s language' }), ...C.canned.map((x) => el('option', { value: x.label, textContent: x.label })));
   t.setAttribute('aria-label', 'Write to the customer'); s.setAttribute('aria-label', 'Ready answers');
   s.onchange = () => { const x = C.canned.find((k) => k.label === s.value); if (x) t.value = (t.value.trim() + '\n' + x.text).trim(); s.value = ''; t.focus(); };

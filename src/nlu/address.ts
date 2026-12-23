@@ -45,6 +45,8 @@ const NOT_A_PLACE = (m: RegExpMatchArray) => {
   return Boolean(w.date || w.slot || w.far) || /(?:றதுக்கு|தற்கு|நாள்|நேரம்)$/u.test(m[1]!);
 };
 const isAfterPlace = (s: string) => { const m = s.match(LM_POST); return Boolean(m && !NOT_A_PLACE(m)); };
+/** Names a place near the customer. The LLM must not see these either. */
+export const mentionsPlace = (s: string) => { const c = clean(s); return LM_KEY.test(c) || LM_PRE.test(c) || LM_TA.test(c) || LM_HI.test(c) || isAfterPlace(c); };
 const UNIT_LABEL = /(?:no|number|नंबर|எண்)\.?\s*$/iu;
 const ADDRESS_WORD = /(?:address|\bpata\b|house|ghar|number|पता|घर|नंबर|முகவரி|வீட்டு|எண்)/iu;
 const LEAD = /^(?:\s|[:,.\-]|(?:yes|no|ok(?:ay)?|sorry|likho|likh lo|likhiye|note (?:karo|kar lo|down)|लिखो|लिखिए|लिख लो|haan|nahi|ji|please|pls|actually|so|and|aur|the|my|mera|mere|हाँ|हां|नहीं|मेरा|माफ़? ?कीजिए|மன்னிக்கவும்|என்|ஆம்|இல்லை)(?![\p{L}\p{M}])|(?:it(?:'?s| is)|(?:(?:my |our |the )?(?:new |current )?(?:place|home|house|flat|location)|i am|i'm|(?:we|i)(?: have|'ve)? (?:moved|shifted)|(?:we|i) (?:now )?(?:live|stay))(?: now)?(?: (?:is|at|in|to))+|(?:the |my |new |naya |sahi |correct |right |full |complete |poora |pura |delivery |updated )*(?:address|pata)(?: (?:is|hai|should be|ka|yeh hai|ye hai))*|(?:नया |सही |पूरा )*पता(?: (?:है|यह है))?|(?:புதிய |புது |சரியான |முழு )*முகவரி)(?![\p{L}\p{M}])|(?:deliver|send|bring|bhejo|bhej do)\s+(?:it\s+)?(?:to|at|here)?(?![\p{L}])|(?:change|update)\s+(?:it\s+|to\s+|the\s+|my\s+|address\s+)*)+/iu;

@@ -132,3 +132,29 @@ test('not contacted: totals, pages and filters', async () => {
 test('sign out ends the session in this browser; bad session is refused', async () => {
   const r = await fetch(w.base + '/api/ops/logout', { method: 'POST' }); assert.match(r.headers.get('set-cookie')!, /ops=;/); assert.equal((await fetch(w.base + '/api/ops/report')).status, 401); assert.equal((await fetch(w.base + '/api/ops/export.csv')).status, 401);
 });
+
+test('STOP in one chat silences every open chat of that phone number', async () => {
+  const a = await live({ phone: '9000055501' }), b = await live({ phone: '9000055501' }), other = await live({ phone: '9000055502' });
+  await w.engine.handleCustomer(a.id, 'STOP');
+  const agentSaid = (id: string) => w.engine.messagesOf(id).filter((m) => m.role !== 'customer').length;
+  await w.engine.remind(b.id); await w.engine.remind(other.id);
+  assert.equal(agentSaid(b.id), 1); assert.equal(agentSaid(other.id), 2);
+  assert.deepEqual(await w.engine.handleCustomer(b.id, 'tomorrow evening'), []);
+  assert.equal(w.engine.loadConv(b.id)!.status, 'opted_out');
+  await assert.rejects(w.engine.takeOver(b.id), /opted out/);
+  await w.orch.drainOutbox(); assert.deepEqual([a, b, other].map((x) => x.sh.opted_out), [true, true, false]);
+});
+test('no reminder to someone who opted out in the TMS meanwhile', async () => {
+  const c = await live({ phone: '9000055503' }), t = w.t.now;
+  w.tms.shipments.get(c.n.awb).opted_out = true;
+  try { w.t.now += 50 * 60_000; await w.orch.followUps(w.t.now); } finally { w.t.now = t; }
+  assert.equal(w.engine.messagesOf(c.id).length, 1); assert.equal(w.engine.loadConv(c.id)!.status, 'opted_out');
+});
+test('a chat handed back to the agent gets its full waiting time again', async () => {
+  const c = await live({ phone: '9000055504' }), t = w.t.now;
+  try {
+    w.t.now += 50 * 60_000; await w.engine.remind(c.id);
+    w.t.now += 50 * 60_000; await w.engine.takeOver(c.id); await w.engine.release(c.id); await w.orch.followUps(w.t.now);
+    assert.equal(w.engine.loadConv(c.id)!.status, 'active'); assert.equal(w.engine.loadConv(c.id)!.reminded_at, null);
+  } finally { w.t.now = t; }
+});
