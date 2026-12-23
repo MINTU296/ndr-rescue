@@ -1,5 +1,5 @@
 import type { Address, Slot } from '../tms/client.ts';
-import type { Lang } from '../nlu/text.ts';
+import { clean, type Lang } from '../nlu/text.ts';
 import { weekday } from '../nlu/when.ts';
 
 // Every sentence the agent can say. The LLM never writes to customers, so it cannot promise anything.
@@ -45,7 +45,7 @@ const T = {
     en: () => 'Our courier could not reach you. Would you like it delivered again? Tell me the day and time: morning, afternoon or evening.',
     hinglish: () => 'Humara courier aap tak pahunch nahi paya. Kya dobara delivery karni hai? Din aur time batayein: subah, dopahar ya shaam.',
     hi: () => 'हमारा कूरियर आप तक पहुँच नहीं पाया। क्या दोबारा डिलीवरी करनी है? दिन और समय बताएँ: सुबह, दोपहर या शाम।',
-    ta: () => 'எங்கள் கூரியர் உங்களை தொடர்பு கொள்ள முடியவில்லை. மீண்டும் டெலிவரி செய்யவா? நாளும் நேரமும் சொல்லுங்கள்: காலை, மதியம் அல்லது மாலை.',
+    ta: () => 'எங்கள் கூரியரால் உங்களை தொடர்பு கொள்ள முடியவில்லை. மீண்டும் டெலிவரி செய்யவா? நாளும் நேரமும் சொல்லுங்கள்: காலை, மதியம் அல்லது மாலை.',
   },
   open_ADDRESS_ISSUE: {
     en: () => 'Our courier could not find your address. Please send the full address: house number and street, a landmark, and the 6-digit pincode.',
@@ -76,6 +76,10 @@ const T = {
     hinglish: (p) => `Kis din aur kis time delivery karein? Available: ${p.days}. Subah, dopahar ya shaam.`,
     hi: (p) => `किस दिन और किस समय डिलीवरी करें? उपलब्ध: ${p.days}। सुबह, दोपहर या शाम।`,
     ta: (p) => `எந்த நாள், எந்த நேரம் டெலிவரி செய்யட்டும்? கிடைக்கும் நாட்கள்: ${p.days}. காலை, மதியம் அல்லது மாலை.`,
+  },
+  ask_when_short: {
+    en: () => 'Which day and time suits you: morning, afternoon or evening?', hinglish: () => 'Kaunsa din aur time theek rahega: subah, dopahar ya shaam?',
+    hi: () => 'कौन सा दिन और समय ठीक रहेगा: सुबह, दोपहर या शाम?', ta: () => 'எந்த நாள், எந்த நேரம் வசதி: காலை, மதியம் அல்லது மாலை?',
   },
   ask_slot: {
     en: (p) => `${p.day}: what time suits you, morning, afternoon or evening?`, hinglish: (p) => `${p.day} ko kaunsa time theek hai: subah, dopahar ya shaam?`,
@@ -139,7 +143,7 @@ const T = {
     en: () => 'Understood. Should I cancel the delivery and send this order back? Reply YES to confirm, or tell me a day if you want it delivered.',
     hinglish: () => 'Theek hai. Kya delivery cancel karke order wapas bhej dein? Confirm karne ke liye HAAN likhein. Agar delivery chahiye toh din batayein.',
     hi: () => 'ठीक है। क्या डिलीवरी रद्द करके ऑर्डर वापस भेज दें? पुष्टि के लिए "हाँ" लिखें। अगर डिलीवरी चाहिए तो दिन बताएँ।',
-    ta: () => 'சரி. டெலிவரியை ரத்து செய்து ஆர்டரை திருப்பி அனுப்பவா? உறுதி செய்ய "ஆம்" என்று அனுப்புங்கள். டெலிவரி வேண்டுமென்றால் நாளை சொல்லுங்கள்.',
+    ta: () => 'சரி. டெலிவரியை ரத்து செய்து ஆர்டரை திருப்பி அனுப்பவா? உறுதி செய்ய "ஆம்" என்று அனுப்புங்கள். டெலிவரி வேண்டுமென்றால் எந்த நாள் என்று சொல்லுங்கள்.',
   },
   not_ordered: {
     en: () => 'Someone at home may have ordered it for you.', hinglish: () => 'Ho sakta hai ghar mein kisi aur ne order kiya ho.', hi: () => 'हो सकता है घर में किसी और ने ऑर्डर किया हो।', ta: () => 'வீட்டில் வேறு யாராவது ஆர்டர் செய்திருக்கலாம்.',
@@ -150,7 +154,7 @@ const T = {
   },
   done_slot: {
     en: (p) => `Your delivery is booked for ${p.when}. Please keep your phone on.`, hinglish: (p) => `Aapki delivery ${p.when} ke liye book ho gayi hai. Phone on rakhein.`,
-    hi: (p) => `आपकी डिलीवरी ${p.when} के लिए बुक हो गई है। कृपया फ़ोन चालू रखें।`, ta: (p) => `உங்கள் டெலிவரி ${p.when} பதிவு செய்யப்பட்டது. போனை ஆன் செய்து வைத்திருங்கள்.`,
+    hi: (p) => `आपकी डिलीवरी ${p.when} के लिए बुक हो गई है। कृपया फ़ोन चालू रखें।`, ta: (p) => `உங்கள் டெலிவரி பதிவு செய்யப்பட்டது: ${p.when}. போனை ஆன் செய்து வைத்திருங்கள்.`,
   },
   done_rto: {
     en: () => 'Done. The delivery is cancelled and the order will go back to the seller. Thank you.', hinglish: () => 'Ho gaya. Delivery cancel hai aur order seller ke paas wapas jayega. Dhanyavaad.',
@@ -161,7 +165,7 @@ const T = {
     hi: () => 'मैंने नोट कर लिया है। सिस्टम अभी धीमा है, पुष्टि होते ही संदेश भेजूँगा।', ta: () => 'குறித்துக்கொண்டேன். சிஸ்டம் இப்போது மெதுவாக உள்ளது, உறுதியானதும் செய்தி அனுப்புகிறேன்.',
   },
   already_booked: {
-    en: (p) => `Your delivery is already booked for ${p.when}.`, hinglish: (p) => `Aapki delivery pehle se ${p.when} ke liye book hai.`, hi: (p) => `आपकी डिलीवरी पहले से ${p.when} के लिए बुक है।`, ta: (p) => `உங்கள் டெலிவரி ஏற்கனவே ${p.when} பதிவு செய்யப்பட்டுள்ளது.`,
+    en: (p) => `Your delivery is already booked for ${p.when}.`, hinglish: (p) => `Aapki delivery pehle se ${p.when} ke liye book hai.`, hi: (p) => `आपकी डिलीवरी पहले से ${p.when} के लिए बुक है।`, ta: (p) => `உங்கள் டெலிவரி ஏற்கனவே பதிவு செய்யப்பட்டுள்ளது: ${p.when}.`,
   },
   already_rto: {
     en: () => 'This order is already being returned.', hinglish: () => 'Yeh order pehle se return ho raha hai.', hi: () => 'यह ऑर्डर पहले से वापस भेजा जा रहा है।', ta: () => 'இந்த ஆர்டர் ஏற்கனவே திருப்பி அனுப்பப்படுகிறது.',
@@ -203,7 +207,11 @@ const T = {
     ta: () => 'உங்களுக்கு செய்தி அனுப்புவதை நிறுத்தவா? STOP என்று அனுப்புங்கள், பிறகு எந்த செய்தியும் வராது. ஆர்டர் வேண்டுமென்றால் நாளும் நேரமும் சொல்லுங்கள்.',
   },
   handoff: {
-    en: () => 'I am passing this to our team. A person will reply to you here.', hinglish: () => 'Main yeh humari team ko de raha hoon. Koi vyakti aapko yahin reply karega.', hi: () => 'मैं यह हमारी टीम को दे रहा हूँ। कोई व्यक्ति आपको यहीं जवाब देगा।', ta: () => 'இதை எங்கள் குழுவிடம் ஒப்படைக்கிறேன். ஒருவர் உங்களுக்கு இங்கேயே பதில் அளிப்பார்.',
+    en: () => 'I am passing this to our team. A person will reply to you here.', hinglish: () => 'Main yeh apni team ko de raha hoon. Koi vyakti aapko yahin reply karega.', hi: () => 'मैं यह अपनी टीम को दे रहा हूँ। कोई व्यक्ति आपको यहीं जवाब देगा।', ta: () => 'இதை எங்கள் குழுவிடம் ஒப்படைக்கிறேன். ஒருவர் உங்களுக்கு இங்கேயே பதில் அளிப்பார்.',
+  },
+  person_coming: {
+    en: () => 'Our team has your message. A person will reply to you here.', hinglish: () => 'Aapka message humari team ke paas hai. Koi vyakti aapko yahin reply karega.',
+    hi: () => 'आपका संदेश हमारी टीम के पास है। कोई व्यक्ति आपको यहीं जवाब देगा।', ta: () => 'உங்கள் செய்தி எங்கள் குழுவிடம் உள்ளது. ஒருவர் உங்களுக்கு இங்கேயே பதில் அளிப்பார்.',
   },
   wrong_person: {
     en: () => 'Sorry about that. I will tell our team this number is wrong.', hinglish: () => 'Maaf kijiye. Main team ko bata dunga ki yeh number galat hai.', hi: () => 'क्षमा करें। मैं टीम को बता दूँगा कि यह नंबर गलत है।', ta: () => 'மன்னிக்கவும். இந்த எண் தவறு என்று எங்கள் குழுவிடம் தெரிவிக்கிறேன்.',
@@ -219,6 +227,27 @@ export const say = (l: Lang, k: Key, p: P = {}): string => (T[k] as Row)[l](p);
 export const allTemplates = T as Record<string, Row>;
 
 /** Stops a human on the desk from repeating last year's "10% off" mistake. */
-const PROMISE = /(discount|refund|cash ?back|\d+\s*%|free (?:delivery|shipping|gift|of cost)|compensat|voucher|coupon|छूट|रिफंड|रिफ़ंड|डिस्काउंट|मुफ़?्त|पैसे वापस|தள்ளுபடி|ரீஃபண்ட்|இலவச|paise wapas)/iu;
-const REFUSES = /(cannot|can't|can not|not able|unable|do not|don't|nahi|nahin|नहीं|முடியாது|இல்லை|no )/iu;
-export const soundsLikePromise = (s: string) => s.split(/[.!?।\n]/).some((x) => PROMISE.test(x) && !REFUSES.test(x));
+const PROMISE = new RegExp([
+  'dis ?-?counts?\\b|diskount', 'refund(?!\\s+(?:request|status|query|policy|team|page))', 'cash ?-?back', 'compensat\\w*', 'vouchers?', 'coupons?', 'money back', 'complimentary', 'waiv(?:e|ed|ing)\\b',
+  '\\bfree (?:delivery|shipping|gift|of cost|of charge|service|replacement|me\\b|mein\\b)|\\bfor free\\b|\\b(?:delivery|shipping) (?:is |will be )?free\\b|\\bmuft\\b',
+  '\\d+\\s*(?:%|percent|per cent|rs\\.?|rupees?|rupaye?|रुपये|ரூபாய்)?\\s*(?:off|less|kam|कम)\\b', '\\b(?:give|giving|offer|get|denge|dunga)\\b.{0,14}\\d+\\s*(?:%|percent)', '\\d+\\s*(?:%|percent)\\s*(?:de|milega|denge|छूट|दे|தள்ளுபடி|தரு|தரோ)',
+  '\\b(?:reduce|knock|cut|lower|deduct)\\b.{0,24}(?:₹|\\brs\\b|rupee|price|bill|amount|\\d|charge)', '\\bpay (?:only|just)\\s*(?:₹|rs\\.?)?\\s*\\d+\\b.{0,14}\\binstead\\b',
+  '\\bchh?oo?t\\b|\\bchh?ut\\b', '(?:paisa|paise|paisey) (?:wapas|vapas|wapis)', '\\bkam (?:dene|kar|ho|karke)', 'छूट', 'रिफ़?ंड', 'डिस्काउंट', 'कैश ?बैक', 'मुफ़?्त', 'नि(?:ः|:)?शुल्क', 'फ़?्?री (?:में|डिलीवरी)', 'पैस[ाे] वापस', 'कम (?:देने|कर|होंगे)',
+  'தள்ளுபடி', 'டிஸ்க[வௌ]\\S*', 'ரீஃ?பண்ட்', 'கேஷ் ?பேக்', 'இலவச', 'பணம் திரும்ப', 'பணத்தை திரும்ப', 'விலை\\S* குறை', 'thallupadi', 'ilavasam', 'vilai kor?ai\\w*',
+].join('|'), 'giu');
+/** Kind words with a "no" in them. They refuse nothing: "No problem, I will give you a discount". */
+const KIND_NO = /\b(?:don'?t|do not|dont) (?:worry|panic|be (?:upset|angry))|\bno (?:problem|issues?|worries|tension|need to worry)\b|\bkoi (?:baat|dikkat|problem|tension) nah?i\b|\b(?:chinta|fikar|fikr|tension) (?:mat|na|nahi)(?: (?:karo|kijiye|karein|lo|lijiye))?\b|कोई (?:बात|दिक्कत|परेशानी|समस्या) नहीं|(?:चिंता|फ़?िक्र|टेंशन) (?:मत|न|नहीं)(?: (?:करो|कीजिए|करें|लो))?|கவலை (?:இல்லை|வேண்டாம்|படாதீர்கள்|படாதீங்க)|பரவாயில்லை|பிரச்சனை இல்லை/giu;
+const NO_BEFORE = /(?:\b(?:cannot|can'?t|can not|unable to|not able to|won'?t|will not|do not|don'?t|does not|doesn'?t|never|not)\b|\bno(?=\s+(?:\S+\s+){0,2}$))/giu;
+const NO_AFTER = /\b(?:nahi|nahin|nhi|not|cannot|can'?t|mudiyathu|mudiyadhu|illai?|kidaiyathu)\b|नहीं|முடியாது|இல்லை|கிடையாது|மாட்டோம்|மாட்டேன்/iu;
+/** A word that gives something, standing between the "no" and the promise, means the "no" was about something else. */
+const GIVES = /\b(?:will|shall|we'?ll|i'?ll|you'?ll|get|so|but|and we|mil\w*|den?ge|dunga|dungi|karenge|lekin|par|toh)\b|मिल\S*|देंगे|दूंगा|दूंगी|लेकिन|तो |தருகி\S*|தர்?றோம்|தரோம்|தருவோம்|கிடைக்கும்|கொடுப்\S*|ஆனால்/iu;
+/** "d i s c o u n t", "dis-count" and "r3fund" are read as the word they stand for. */
+const plain = (s: string) => clean(s).replace(/(?<![\p{L}\p{N}])(?:[a-z][ .\-_*]){3,}[a-z](?![\p{L}\p{N}])/giu, (m) => m.replace(/[ .\-_*]/g, ''))
+  .replace(/[a-z]+(?:[0134]+[a-z]+)+/giu, (m) => m.replace(/0/g, 'o').replace(/1/g, 'i').replace(/3/g, 'e').replace(/4/g, 'a'));
+/** Every promise word must be refused in its own sentence. Anything unclear counts as a promise: the desk can reword it. */
+export const soundsLikePromise = (s: string) => plain(s).replace(KIND_NO, ' ; ').split(/[!?।\n;]|\.(?!\d)/).some((x) => [...x.matchAll(PROMISE)].some((m) => {
+  const before = x.slice(0, m.index), after = x.slice(m.index + m[0].length);
+  const no = [...before.matchAll(NO_BEFORE)].at(-1), later = after.match(NO_AFTER);
+  if (no && !GIVES.test(before.slice(no.index + no[0].length))) return false;
+  return !(later && !GIVES.test(after.slice(0, later.index)));
+}));

@@ -84,7 +84,9 @@ export const FLEX = words(['anytime', 'any time', 'any slot', 'whole day', 'all 
 
 const NEG_AFTER = new RegExp(words(['nahi', 'nahin', 'nhi', 'mat', 'not', "isn't", "won't", 'wont', "can't", 'cant', 'cannot', "doesn't", 'no', 'busy', 'bahar', 'outside', 'travelling', 'traveling', 'unavailable', 'tha', 'thi',
   'was', 'नहीं', 'मत', 'था', 'थी', 'थे', 'बाहर', 'व्यस्त', 'முடியாது', 'வேண்டாம்', 'இல்லை', 'மாட்டேன்', 'இல்ல', 'mudiyathu', 'mudiyadhu', 'vendam', 'illa']).source, 'u');
-const NEG_BEFORE = /(?:\bnot|n't|\bcannot|\bcant|\bwont|\bdont|\bno|\bbusy|\baway|\bout)\s(?:(?!\b(?:come|deliver|send|bring|redeliver|please|so|but)\b).){0,28}$/u;
+const NEG_BEFORE = /(?:\bnot|n't|\bcannot|\bcant|\bwont|\bdont|\bno ?one|\bnobody|\bno(?=\s+(?!wait|make|change|actually|its?\b|it's|i (?:want|need|prefer)|rather|sorry|only|instead|put|book|keep|do it|let'?s|can (?:you|u)|how about|better|just|deliver|come|send|bring|sir|madam|bro|bhai|yaar|no\b|ji\b|thanks|i am|i will|kal|aaj)\S*\s)|\bhave (?:a |an |my |some )?(?:call|meeting|class|exam|work|appointment|flight|function|wedding|shift)|\bbusy|\baway|\bout)\s(?:(?!\b(?:come|deliver|send|bring|redeliver|please|so|but|make|change|instead)\b).){0,28}$/u;
+/** "no morning" rules the morning out. "no tomorrow evening" and "no wait evening" correct the last answer. */
+const NO_SLOT = /\bno\s$/u;
 
 const CORRECTED = /\b(?:no|nahi|nahin|nhi|wait|ruk\w*|actually|sorry|rather|balki|illa|illai)\b|नहीं|रुक|बल्कि|सॉरी|இல்ல|வேண்டாம்|வேணாம்|இருங்க/u;
 
@@ -109,6 +111,15 @@ function hourToSlot(h: number, mer: string | undefined, before: boolean): Slot |
   const x = before ? h - 0.5 : h;
   return x < 12 ? 'morning' : x < 16 ? 'afternoon' : 'evening';
 }
+
+/** "subah 2 baje" and "kal dopahar 2 baje, subah nahi": the hour follows the time of day said next to it, not one elsewhere in the message. */
+const DAYPART = /(?<![\p{L}\p{M}])(?:(subah|subha|सुबह|காலை\S*|kaalai\S*|morning)|dopahar|dopehar|दोपहर|மதிய\S*|afternoon|noon|shaam|sham|raat|शाम|रात|மாலை\S*|இரவு|evening|night)(?![\p{L}\p{M}])/gu;
+function isMorningHour(t: string, at: number, end: number): boolean {
+  const clause = t.slice(0, at).split(/[.!?,;\n।]/).at(-1)!, last = [...clause.matchAll(DAYPART)].at(-1) ?? t.slice(end).match(/^\s*(?:ko |in the |को )?(?:(subah|सुबह|காலை\S*|morning))(?![\p{L}\p{M}])/u);
+  return Boolean(last?.[1]);
+}
+/** "bank opens only at 10", "office 9 baje khulta hai": an hour about something else than the delivery. */
+const OTHER_HOUR = /\b(?:opens?|opening|closes?|closing|starts?|begins?|ends?|bank|school|college|flight|train|exam|shift|duty|khul\w*|shuru)\b|खुल|शुरू|ड्यूटी|திறக்|ஆரம்பி|டூட்டி/u;
 
 export type When = { date: string | null; slot: Slot | null; far: boolean; flexible: boolean; rest: string };
 
@@ -138,12 +149,12 @@ export function parseWhen(raw: string, now: number, base: string | null = null):
   for (const m of t.matchAll(TIME)) {
     const before = Boolean(m[7]) || m[1] === 'before' || m[1] === 'by' || m[1] === 'till';
     let mer: string | undefined = m[5]!;
-    if (!/^[ap]/.test(mer)) mer = /subah|सुबह|காலை|morning/.test(t) ? 'am' : undefined;
+    if (!/^[ap]/.test(mer)) mer = isMorningHour(t, m.index, m.index + m[0].length) ? 'am' : undefined;
     add('slot', hourToSlot(Number(m[2]), mer, before), m);
   }
   for (const m of t.matchAll(HOURS)) {
     const a = Number(m[1]), b = Number(m[2]), gap = (b - a + 12) % 12;
-    if (a >= 1 && a <= 12 && b >= 1 && b <= 12 && gap >= 1 && gap <= 4) add('slot', hourToSlot(a, /subah|सुबह|காலை|morning/.test(t) ? 'am' : undefined, false), m);
+    if (a >= 1 && a <= 12 && b >= 1 && b <= 12 && gap >= 1 && gap <= 4) add('slot', hourToSlot(a, isMorningHour(t, m.index, m.index + m[0].length) ? 'am' : undefined, false), m);
   }
   for (const m of t.matchAll(CLOCK)) add('slot', hourToSlot(Number(m[1]), undefined, /\b(?:before|by|till)\s+$/.test(t.slice(0, m.index))), m);
   for (const [re, d] of WEEKDAYS) for (const m of t.matchAll(re)) add('date', resolveWeekday(d, now), m);
@@ -178,7 +189,7 @@ export function parseWhen(raw: string, now: number, base: string | null = null):
     const parts = before.split(isBreak);
     before = parts[parts.length - 1]!;
     const neg = after.match(NEG_AFTER);
-    const negB = before.match(NEG_BEFORE);
+    const negB = before.match(NEG_BEFORE) ?? (m.kind === 'slot' ? before.match(NO_SLOT) : null);
     if (neg) {
       m.dropped = true;
       blank.push([m.start, m.end + neg.index! + neg[0].length]);
@@ -199,6 +210,9 @@ export function parseWhen(raw: string, now: number, base: string | null = null):
     if (back && (!from || NOTICE.test(near) || (prev && !prev.dropped && !/that|us|उस|அத/u.test(t.slice(m.start, m.end))))) m.dropped = true;
     m.value = from ? new Date(Date.parse(from) + (back ? -86400_000 : 86400_000)).toISOString().slice(0, 10) : isoDay(now, 1);
   }
+  const clauseOf = (m: Mention) => t.slice(0, m.start).split(isBreak).at(-1)! + ' ' + t.slice(m.end).split(isBreak)[0];
+  const spoken = found.filter((m) => m.kind === 'slot' && !m.dropped);
+  for (const m of spoken) if (OTHER_HOUR.test(clauseOf(m)) && spoken.some((x) => !x.dropped && !OTHER_HOUR.test(clauseOf(x)))) m.dropped = true;
   const live = found.filter((m) => !m.dropped);
   const either = /\b(?:or|ya)\b|(?<![\p{L}\p{M}])या(?![\p{L}\p{M}])|அல்லது/u.test(t);
   const pick = (k: Mention['kind']) => {

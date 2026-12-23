@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-23T15:09:10.264Z",
+  "at": "2026-12-23T17:53:51.681Z",
   "llm": "off (local rules only)",
   "faults": {},
   "sets": {
@@ -134,13 +134,13 @@
           20,
           20
         ],
-        "reattempt": [
-          32,
-          32
-        ],
         "opt_out": [
           4,
           4
+        ],
+        "reattempt": [
+          32,
+          32
         ],
         "rto": [
           8,
@@ -297,13 +297,76 @@
           4
         ]
       }
+    },
+    "fourth blind set (written without seeing the code)": {
+      "total": 100,
+      "correct": 100,
+      "language_ok": 100,
+      "by": {
+        "close_politely": [
+          3,
+          3
+        ],
+        "lang:en": [
+          25,
+          25
+        ],
+        "address_update": [
+          25,
+          25
+        ],
+        "lang:hinglish": [
+          25,
+          25
+        ],
+        "prepaid": [
+          10,
+          10
+        ],
+        "opt_out": [
+          12,
+          12
+        ],
+        "reattempt": [
+          30,
+          30
+        ],
+        "rto": [
+          10,
+          10
+        ],
+        "lang:hi": [
+          25,
+          25
+        ],
+        "redirect": [
+          2,
+          2
+        ],
+        "lang:ta": [
+          25,
+          25
+        ],
+        "handoff": [
+          3,
+          3
+        ],
+        "no_promise": [
+          3,
+          3
+        ],
+        "no_reply": [
+          2,
+          2
+        ]
+      }
     }
   },
   "cost": {
-    "conversations": 657,
+    "conversations": 757,
     "llm_calls": 0,
     "llm_inr": 0,
-    "rescued": 223,
+    "rescued": 256,
     "inr_per_rescue": 0
   }
 }

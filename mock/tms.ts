@@ -36,7 +36,7 @@ export async function startMockTms(port = 0, faults: Partial<Faults> = {}): Prom
       if (!pin(b.pincode).serviceable) return err(422, 'BAD_PINCODE');
       sh.address = b; log('ADDRESS_UPDATED', b.pincode);
     } else if (action === 'payment-mode') { sh.payment_mode = 'PREPAID_PENDING'; sh.payment_link = `https://pay.example/${sh.awb}`; log('PAYMENT_LINK_SENT', sh.payment_link); }
-    else if (action === 'rto') { sh.status = 'RTO_CONFIRMED'; sh.next_attempt = null; log('RTO_CONFIRMED', b.reason); }
+    else if (action === 'rto') { sh.status = 'RTO_CONFIRMED'; /* like the real one, next_attempt stays */ log('RTO_CONFIRMED', b.reason); }
     else return err(404, 'NOT_FOUND');
     const { timeline, brand, cod_amount, ...pub } = sh;
     return { s: 200, b: { payment_link: null, ...pub } };
@@ -49,6 +49,7 @@ export async function startMockTms(port = 0, faults: Partial<Faults> = {}): Prom
       const send = (r: { s: number; b: any }, h: Record<string, string> = {}) => { res.writeHead(r.s, { 'content-type': 'application/json', ...h }); res.end(JSON.stringify(r.b)); };
       const key = (req.headers['idempotency-key'] as string) ?? null;
       requests.push({ method: req.method!, path: p, key });
+      if (p === '/v1/sandbox/tenants' && req.method === 'POST') return send({ s: 201, b: { name: body.name ?? 'local', api_key: 'local-' + Math.random().toString(36).slice(2, 12) } });
       const auth = String(req.headers.authorization ?? '');
       if (!auth.startsWith('Bearer ')) return send(err(401, 'UNAUTHORIZED'));
       if (f.rateLimit) {

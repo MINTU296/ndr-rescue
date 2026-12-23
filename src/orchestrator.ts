@@ -24,17 +24,24 @@ export function initPilot() {
   pilot.tenant = c.keyHash;
 }
 
-/** Full sweep reads every page. The quick poll starts at the last known page, because the TMS appends new NDRs at the end. */
+/**
+ * New NDRs are appended at the end, so the quick poll reads the last pages. The full sweep reads every page.
+ * Both go backwards: a parcel that gets booked leaves the list and everything behind it moves one place forward.
+ * Read forwards, a parcel could slip onto a page we had already read. Read backwards, we meet it again.
+ */
 export async function sync(full: boolean) {
   if (!pilot.tenant) return;
   const tms = clientFor(pilot.tenant);
   let fresh = 0;
   try {
-    for await (const p of tms.iterateNdr(full ? 1 : Math.max(1, pilot.lastPage - 1))) {
-      for (const n of p.data) if (inPilot(n.brand) && upsertShipment(pilot.tenant, n)) fresh++;
+    const first = await tms.listNdr(full ? 1 : pilot.lastPage), last = Math.max(1, Math.ceil(first.total / 50));
+    for (let n = last; n >= 1; n--) {
+      const p = n === last && n === first.page ? first : await tms.listNdr(n), before = fresh;
+      for (const x of p.data) if (inPilot(x.brand) && upsertShipment(pilot.tenant, x)) fresh++;
       pilot.total = p.total;
-      if (p.next_page === null) pilot.lastPage = Math.max(1, Math.ceil(p.total / 50));
+      if (!full && n < last && fresh === before) break; // nothing new here, so nothing new further back
     }
+    pilot.lastPage = last;
     pilot.lastSync = Date.now(); pilot.lastError = '';
     if (fresh || full) log.info('ndr_sync', { full, fresh, total: pilot.total });
   } catch (e) {

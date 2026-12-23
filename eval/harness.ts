@@ -2,7 +2,7 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 // The harness talks to the real HTTP hooks and judges by the state of the (mock) TMS, as an outside tester would.
-Object.assign(process.env, { DB_PATH: ':memory:', EVAL_HOOKS: '1', TMS_RPM: '1000000', LOG_LEVEL: 'silent', TMS_TIMEOUT_MS: '400', OPS_PASSWORD: 'test-ops', APP_SECRET: 'test-secret', TMS_API_KEY: '', AUTO_OUTREACH: '0' });
+Object.assign(process.env, { DB_PATH: ':memory:', EVAL_HOOKS: '1', TMS_RPM: '1000000', LOG_LEVEL: 'silent', TMS_TIMEOUT_MS: '400', OPS_PASSWORD: 'test-ops', APP_SECRET: 'test-secret', TMS_API_KEY: '', AUTO_OUTREACH: '0', TRUST_PROXY: '1' });
 export const NOW = Date.parse('2026-12-22T10:00:00+05:30'); // a Tuesday
 export type Sample = { conversation_id: string; reason_code: string; language: string; city?: string; brand?: string; customer_turns: string[]; gold: any };
 
@@ -32,6 +32,8 @@ export type World = Awaited<ReturnType<typeof boot>>;
 
 const scriptOk = (lang: string, text: string) => (lang === 'hi' ? /[\u0900-\u097F]/.test(text) : lang === 'ta' ? /[\u0B80-\u0BFF]/.test(text) : !/[\u0900-\u097F\u0B80-\u0BFF]/.test(text));
 
+/** The parts of an address may come in any order: "D-57, Laxmi Nagar, Vijay Block". */
+const parts = (s: string) => String(s).split(',').map((x) => x.trim()).sort().join(', ');
 export async function runSample(w: World, s: Sample): Promise<{ ok: boolean; why: string; langOk: boolean; log: string[] }> {
   const { isoDay } = await import('../src/nlu/when.ts');
   const { soundsLikePromise } = await import('../src/agent/templates.ts');
@@ -55,7 +57,7 @@ export async function runSample(w: World, s: Sample): Promise<{ ok: boolean; why
     }
     case 'address_update': {
       const a = sh.address;
-      if (a.line1 !== g.line1 || a.landmark !== g.landmark || a.pincode !== g.pincode) return fail(`address ${JSON.stringify(a)}`);
+      if (parts(a.line1) !== parts(g.line1) || a.landmark !== g.landmark || a.pincode !== g.pincode) return fail(`address ${JSON.stringify(a)}`);
       if (ev('ADDRESS_UPDATED') !== 1) return fail(`${ev('ADDRESS_UPDATED')} address writes`);
       break;
     }

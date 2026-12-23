@@ -9,7 +9,7 @@ const where = (s: Scope): [string, unknown[]] => {
   if (s.brand) { w.push('c.brand = ?'); p.push(s.brand); }
   return [w.join(' AND '), p];
 };
-const COUNTS = `COUNT(*) AS contacted, COALESCE(SUM(c.last_customer_at IS NOT NULL),0) AS replied, COALESCE(SUM(c.status IN ('resolved','opted_out')),0) AS resolved,
+const COUNTS = `COUNT(*) AS contacted, COALESCE(SUM(c.last_customer_at IS NOT NULL),0) AS replied, COALESCE(SUM(c.status = 'resolved' OR c.outcome IN ('reattempt','rto')),0) AS resolved,
   COALESCE(SUM(c.outcome = 'reattempt'),0) AS rescued, COALESCE(SUM(c.outcome = 'rto'),0) AS rto, COALESCE(SUM(c.status = 'opted_out'),0) AS opted_out, COALESCE(SUM(c.status IN ('needs_ops','human')),0) AS with_desk`;
 const median = (x: number[]) => (x.length ? x[Math.floor((x.length - 1) / 2)]! : null);
 export const CONTACT_TARGET_MIN = 30;
@@ -34,11 +34,14 @@ export function report(scope: Scope, tenant: string) {
   const J = 'FROM conversations c JOIN shipments s ON s.tenant = c.tenant AND s.awb = c.awb';
   // A later failed attempt moves attempted_at past our first message; those pairs say nothing about speed.
   const speed = all(`SELECT (c.contacted_at - unixepoch(s.attempted_at) * 1000) / 60000.0 AS m ${J} WHERE ${W} AND m >= 0 ORDER BY m`, ...p).map((x) => x.m as number);
+  // Still not contacted and already past the target: late, whatever happens next. Leaving them out would flatter the number.
+  const late = get(`SELECT COUNT(*) AS n FROM shipments s WHERE s.tenant = ? AND s.outreach = 'pending' AND unixepoch(s.attempted_at) * 1000 < ?${scope.since ? ' AND unixepoch(s.attempted_at) * 1000 >= ?' : ''}${scope.brand ? ' AND s.brand = ?' : ''}`,
+    tenant, Date.now() - CONTACT_TARGET_MIN * 60_000, ...(scope.since ? [scope.since] : []), ...(scope.brand ? [scope.brand] : []))!.n as number;
   const by = (col: 'reason' | 'brand' | 'lang') => all(`SELECT c.${col} AS name, ${COUNTS} FROM conversations c WHERE ${W} GROUP BY 1 ORDER BY contacted DESC, name`, ...p);
   const m = metrics(scope, tenant);
   return {
     ...m,
-    contact_median_minutes: median(speed), contacted_in_time_pct: speed.length ? (100 * speed.filter((x) => x <= CONTACT_TARGET_MIN).length) / speed.length : null,
+    contact_median_minutes: median(speed), contacted_in_time_pct: speed.length + late ? (100 * speed.filter((x) => x <= CONTACT_TARGET_MIN).length) / (speed.length + late) : null, late_not_contacted: late,
     freight_inr: m.rescued * config.rtoCostInr, rto_cost_inr: config.rtoCostInr,
     order_value_inr: get(`SELECT COALESCE(SUM(json_extract(s.ndr, '$.cod_amount')),0) AS v ${J} WHERE ${W} AND c.outcome = 'reattempt'`, ...p)!.v,
     by: { reason: by('reason'), brand: by('brand'), lang: by('lang') },

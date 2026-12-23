@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict';
+import { after, before, beforeEach, test } from 'node:test';
+import { boot, NOW, type World } from '../eval/harness.ts';
+
+/** What the TMS must look like after an outage in which customers kept talking and changing their minds. */
+let w: World; let db: typeof import('../src/db.ts'); let wb: typeof import('../src/agent/writeback.ts'); let cfg: any;
+before(async () => { w = await boot(); db = await import('../src/db.ts'); wb = await import('../src/agent/writeback.ts'); cfg = (await import('../src/config.ts')).config; cfg.tmsMaxAttempts = 2; });
+beforeEach(() => { healthy(); w.t.now = NOW; });
+after(() => w.close());
+
+const healthy = () => { Object.assign(w.tms.faults, { error5xx: 0, loseResponse: 0, hang: 0, rateLimit: 0 }); };
+const down = () => { w.tms.faults.error5xx = 1; };
+const losing = () => { w.tms.faults.loseResponse = 1; };
+const retry = async () => { db.run('UPDATE writes SET next_try_at = 0'); await w.orch.drainOutbox(); };
+const recover = async () => { healthy(); for (let i = 0; i < 4; i++) await retry(); };
+const open = async (o: any = {}) => {
+  const ndr = w.tms.addNdr({ language: 'en', ...o }), id = (await w.start(ndr.awb)).conversation_id as string, sh = w.tms.shipments.get(ndr.awb);
+  return { id, awb: ndr.awb as string, sh, say: async (...turns: string[]) => { let r: string[] = []; for (const t of turns) r = await w.send(id, t); return r.join('\n'); }, conv: () => w.engine.loadConv(id)!,
+    texts: () => w.engine.messagesOf(id).filter((m) => m.role === 'agent').map((m) => m.text), tms: () => sh.timeline.slice(1).map((e: any) => `${e.event} ${e.detail}`.trim()) };
+};
+const EVE = 'REATTEMPT_SCHEDULED 2026-12-23 evening', MORN = 'REATTEMPT_SCHEDULED 2026-12-23 morning';
+
+test('evening, morning, evening again while the TMS is down: one booking, the last one', async () => {
+  const x = await open(); await x.say('tomorrow evening'); down();
+  await x.say('yes', 'make it tomorrow morning', 'yes', 'no, tomorrow evening', 'yes'); await recover();
+  assert.deepEqual(x.tms(), [EVE]); assert.equal(x.conv().status, 'resolved');
+  assert.equal(x.texts().filter((t) => /is booked for/.test(t)).length, 1);
+});
+test('the same, when the first booking arrived but its answer was lost', async () => {
+  const x = await open(); await x.say('tomorrow evening'); losing();
+  await x.say('yes', 'make it tomorrow morning', 'yes'); await recover();
+  assert.deepEqual(x.tms(), [EVE, MORN]); assert.equal(x.conv().status, 'resolved', 'our own lost booking is not a conflict');
+});
+test('evening, then "cancel it": only the return is sent', async () => {
+  const x = await open(); await x.say('tomorrow evening'); down(); await x.say('yes', 'cancel it, I dont want it', 'yes'); await recover();
+  assert.deepEqual(x.tms(), ['RTO_CONFIRMED Customer does not want it']);
+});
+test('evening, then STOP: only the opt-out is sent', async () => {
+  const x = await open(); await x.say('tomorrow evening'); down(); await x.say('yes', 'STOP'); await recover();
+  assert.deepEqual(x.tms(), ['CUSTOMER_OPTED_OUT']); assert.equal(x.conv().status, 'opted_out');
+});
+test('a slot is not booked to the old address when the new address is refused', async () => {
+  const x = await open({ reason_code: 'ADDRESS_ISSUE' }); down();
+  await x.say('Flat 2, Hill Road, near SBI ATM, 790001. come tomorrow evening', 'yes'); await recover(); // nobody could check this pincode during the outage
+  assert.deepEqual(x.tms(), []); assert.equal(x.conv().status, 'needs_ops'); assert.match(x.texts().at(-1)!, /A person will reply/);
+});
+test('a good address and slot after an outage: address first, then the slot', async () => {
+  const x = await open({ reason_code: 'ADDRESS_ISSUE' }); down(); await x.say('Flat 2, Hill Road, near SBI ATM, 400050. come tomorrow evening', 'yes'); await recover();
+  assert.deepEqual(x.tms(), ['ADDRESS_UPDATED 400050', EVE]); assert.equal(x.conv().status, 'resolved');
+});
+test('"this morning" confirmed during an outage that lasts until the afternoon: we ask again', async () => {
+  const x = await open(); await x.say('today morning'); down(); w.t.now = NOW + 3600_000; await x.say('yes'); w.t.now = NOW + 5.5 * 3600_000; await recover();
+  assert.deepEqual(x.tms(), []); assert.equal(x.conv().status, 'active'); assert.match(x.texts().at(-1)!, /already passed/);
+  await x.say('tomorrow evening', 'yes'); assert.deepEqual(x.tms(), [EVE]);
+});
+test('a confirmed booking is on disk before the TMS answers', async () => {
+  const x = await open(); await x.say('tomorrow evening'); w.tms.faults.hang = 1;
+  const reply = x.say('yes'); for (let i = 0; i < 50 && !db.get('SELECT id FROM writes WHERE awb=?', x.awb); i++) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(db.get('SELECT status FROM writes WHERE awb=?', x.awb)?.status, 'pending'); healthy(); await reply;
+});
+test('customers who change their minds on a failing, forgetful TMS always end on their last answer', async () => {
+  const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)]!;
+  for (let i = 0; i < 40; i++) {
+    const x = await open(); let want = '', handed = false; Object.assign(w.tms.faults, { loseResponse: 0.35, error5xx: 0.35 });
+    for (let k = 0; k < 3; k++) {
+      const [day, date] = pick([['tomorrow', '2026-12-23'], ['thursday', '2026-12-24']] as const), slot = pick(['morning', 'evening']);
+      await x.say(`make it ${day} ${slot}`); if (x.conv().status === 'needs_ops') { handed = true; break; } // a second change after a booking goes to a person
+      await x.say('yes'); want = `REATTEMPT_SCHEDULED ${date} ${slot}`; if (Math.random() < 0.3) await retry();
+    }
+    await recover(); const got = x.tms();
+    if (!handed) assert.equal(got.at(-1), want);
+    assert.ok(got.every((e: string, j: number) => e !== got[j - 1]), 'never the same booking twice in a row: ' + got.join(' | '));
+  }
+});
+test('booked, changed during an outage, then changed back: the waiting change is not sent later', async () => {
+  const x = await open(); await x.say('tomorrow evening', 'yes'); down(); await x.say('make it tomorrow morning', 'yes');
+  assert.match(await x.say('make it tomorrow evening'), /23 Dec, evening\s+Is this correct/); await x.say('yes'); await recover();
+  assert.equal(x.sh.next_attempt.slot, 'evening'); assert.equal(x.tms().at(-1), EVE); assert.equal(x.conv().status, 'resolved');
+  const y = await open(); await y.say('tomorrow evening', 'yes'); down(); await y.say('make it tomorrow morning', 'yes'); assert.match(await y.say('tomorrow morning ok?'), /noted/); await recover(); assert.equal(y.sh.next_attempt.slot, 'morning');
+});
+test('the desk cannot change the address or payment of a parcel that is going back', async () => {
+  const x = await open(); await x.say('cancel it', 'yes');
+  await assert.rejects(() => w.engine.opsWrite(x.id, 'payment-mode', { mode: 'prepaid' }), /already being returned/);
+});
+test('parcels are not missed when others leave the open list while it is being read', async () => {
+  const { TmsClient } = await import('../src/tms/client.ts');
+  const c = new TmsClient('sweep', w.tms.url); db.saveTenant(c.keyHash, 'sweep'); w.orch.pilot.tenant = c.keyHash;
+  for (let i = 0; i < 160; i++) w.tms.addNdr({});
+  const open = [...w.tms.shipments.values()].filter((s) => s.status === 'NDR'), n = w.tms.requests.length, gone = new Set<string>();
+  const t = setInterval(() => { const seen = w.tms.requests.length - n; if (seen > gone.size / 10 && gone.size < 40) for (const s of open.splice(0, 10)) { s.status = 'RTO_CONFIRMED'; gone.add(s.awb); } }, 1);
+  await w.orch.sync(true); clearInterval(t);
+  const known = new Set(db.all('SELECT awb FROM shipments WHERE tenant=?', c.keyHash).map((s) => s.awb));
+  assert.deepEqual(open.filter((s) => !known.has(s.awb)).map((s) => s.awb), []); w.orch.pilot.tenant = '';
+});

@@ -3,41 +3,13 @@ import { z } from 'zod';
 import { config } from '../config.ts';
 import { log } from '../log.ts';
 import type { Ndr } from '../tms/client.ts';
-import { looksLikeAddress, mentionsPlace } from './address.ts';
-import { understandRules, type Flag, type Nlu } from './rules.ts';
-import { clean, type Lang } from './text.ts';
+import { maskForLlm } from './mask.ts';
+import type { Flag, Nlu } from './rules.ts';
+import type { Lang } from './text.ts';
 import { isoDay, weekday } from './when.ts';
 
-const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-/**
- * What leaves the building. Names, phones, emails, every run of 4+ digits, and any clause that looks
- * like an address or landmark are replaced before the text goes to a third party.
- */
-export function maskForLlm(raw: string, ndr?: Ndr | null): string {
-  let t = clean(raw).replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)*/g, '[EMAIL]').replace(/https?:\/\/\S+/g, '[LINK]');
-  t = t.replace(/\+?\d(?:[\s-]?\d){7,13}/g, '[PHONE]');
-  const own = ndr ? [ndr.address.line1, ndr.address.landmark ?? '', ndr.awb, ...ndr.customer.name.split(/\s+/)].filter((s) => s.length > 2) : [];
-  for (const s of own) t = t.replace(new RegExp(escape(s), 'giu'), '[REDACTED]');
-  // Once one clause looks like an address, everything between the first and last address-like clause goes too.
-  const segs = t.split(/([,;:\n]|[.!?।]\s)/);
-  const near = /\b(?:near|opposite|opp|behind|beside|next to|ke pa+s|ke sa+mne|ke (?:pe+|pi+)ch+h?e)\b|के (?:पास|सामने|पीछे)|அருகில்|எதிரில்|பின்னால்/iu;
-  const label = /(?:land\s*mark|address|\bpata|nishani|लैंडमार्क|निशानी|पता|லேண்ட்மார்க்|அடையாளம்|முகவரி)\s*$/iu; // "landmark: City Mall"
-  const strong = segs.map((x, i) => (segs[i - 1] === ':' && label.test(segs[i - 2]!)) || looksLikeAddress(x) || mentionsPlace(x) || near.test(x) || /\d{3}\s?\d{3}/.test(x));
-  if (strong.some(Boolean)) {
-    const hit = segs.map((x, i) => strong[i] || /\d/.test(x));
-    const from = hit.indexOf(true); let to = hit.lastIndexOf(true);
-    // "House 45, Banjara Hills": a short clause right after it that says nothing else is part of the address.
-    const meansNothing = (x: string) => { const n = understandRules(x, Date.now()); return x.trim().split(/\s+/).length <= 4 && !n.flags.size && !n.yes && !n.no && !n.date && !n.slot; };
-    while (segs[to + 1]?.trim() === ',' && segs[to + 2] && meansNothing(segs[to + 2]!)) to += 2;
-    t = [...segs.slice(0, from), ' [ADDRESS] ', ...segs.slice(to + 1)].join('');
-  }
-  t = t.replace(/\b(?:my name is|i am|this is|mera naam|naam)\s+(?!not\b|busy\b|at\b|on\b|out\b|the\b|a\b|in\b|free\b|travel)[A-Z][\p{L}]+(?:\s+[A-Z][\p{L}]+)?/gu, '[NAME]');
-  return t.replace(/\d{3}\s?\d{3}|\d{4,}/g, '[NUMBER]').replace(/\s+/g, ' ').trim().slice(0, 600);
-}
-
 const FLAGS = ['stop', 'abuse', 'promise', 'rto', 'not_ordered', 'want', 'keep', 'prepaid', 'no_prepaid', 'cash', 'no_cash', 'human', 'who', 'which', 'amount', 'status', 'complaint',
-  'later', 'wrong_person', 'received', 'paid', 'address_ok', 'address_bad', 'thanks', 'offtopic'] as const;
+  'later', 'wrong_person', 'received', 'paid', 'address_ok', 'address_bad', 'thanks', 'offtopic', 'missed', 'damaged'] as const;
 const Out = z.object({
   flags: z.array(z.enum(FLAGS)), answer: z.enum(['yes', 'no', 'none']), days_from_today: z.number().int().nullable(),
   slot: z.enum(['morning', 'afternoon', 'evening', 'none']), any_time: z.boolean(), language: z.enum(['en', 'hi', 'hinglish', 'ta', 'other']),
@@ -64,6 +36,7 @@ prepaid: wants to pay online. no_prepaid: refuses to pay online. cash: will pay 
 human: wants to talk to a person now. who: asks who this is, or whether it is a scam. which: asks which order. amount: asks what they owe. status: asks when or where the parcel is.
 complaint: says the courier never came or called. later: will answer later. wrong_person: wrong number, or not the customer.
 received: already has the parcel. paid: already paid. address_ok: the address on file is right. address_bad: the address is wrong or should change.
+missed: explains why they missed the courier or the call (was out, phone off). That is not a refusal. damaged: the parcel was open, broken or the wrong item.
 thanks. offtopic: nothing to do with the delivery.
 
 answer: yes or no only if the message answers the question that was last asked.

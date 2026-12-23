@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseAddress } from '../src/nlu/address.ts';
+import { fixHouseNumber, parseAddress } from '../src/nlu/address.ts';
 import { understandRules, type Flag } from '../src/nlu/rules.ts';
 import { parseWhen } from '../src/nlu/when.ts';
 
@@ -56,4 +56,26 @@ test('payment apps, "already received" and "no more messages" in every language'
   F('kab mil jayega parcel', 'received', false); F('mujhe kal message mil gaya tha, parcel nahi mila', 'received', false); F('kal mil jaye to accha', 'received', false); F('call mil gaya tha kal', 'received', false); F('I got your message yesterday', 'received', false); F('msg kal mil gaya tha, parcel kal bhejo', 'received', false);
   F('list se wo item hata do', 'stop', false); F('இந்த பொருளை லிஸ்ட்ல இருந்து எடுத்துடுங்க', 'stop', false); F('டெலிவரி மெசேஜ் வரவில்லை', 'stop', false); F('मैसेज नहीं आया', 'stop', false); F('OTP message nahi aana chahiye tha kya', 'stop', false);
   F('फोन पे बात करो', 'prepaid', false); F('phone pe call karo', 'prepaid', false); F('போன் பேசுங்க', 'prepaid', false); F('फोन पे बताना', 'prepaid', false);
+});
+
+// The causes behind the fourth blind set's misses, in new wordings.
+test('hours: the time of day said next to an hour counts, and an hour about a bank or a school is not the delivery', () => {
+  W('make it evening, my office closes at 5', null, 'evening'); W('kal shaam ko, subah school 8 baje shuru hota hai', '23', 'evening'); W('कल शाम को, सुबह 9 बजे ऑफिस शुरू होता है', '23', 'evening');
+  W('parso 3 baje, subah nahi', '24', 'afternoon'); W('kal 10 baje subah', '23', 'morning'); W('நாளைக்கு மதியம் 2 மணிக்கு, காலை வேண்டாம்', '23', 'afternoon'); W('office at 9 so come tomorrow after 6', '23', 'evening'); W('I reach home at 7, come then tomorrow', '23', 'evening');
+});
+test('corrections that start with "no" change the slot, they do not remove it', () => {
+  W('no make it day after tomorrow', '24', null); W('no tomorrow evening', '23', 'evening'); W('no one home tomorrow, come friday', '25', null); W('no morning please', null, null); W('not tomorrow', null, null);
+});
+test('addresses: talk before, between and after the parts is left out', () => {
+  A('oops wrong pin there. it is Flat 7, Om Sai Tower, Baner Road near Croma, 411045', 'Flat 7, Om Sai Tower, Baner Road', 'Croma', '411045'); A('हम रहते हैं मालवीय नगर में, मकान 14, हनुमान मंदिर के सामने, 302017', 'मालवीय नगर, मकान 14', 'हनुमान मंदिर', '302017');
+  A('we moved last week. new house is 45/2 Lake Road, Kolathur, opp. SBI, 600099', '45/2 Lake Road, Kolathur', 'SBI', '600099'); A('St. Mary Road, House no. 5, opp. St. Thomas Church, 600016', 'St. Mary Road, House no. 5', 'St. Thomas Church', '600016');
+  A('என் வீடு பஸ் ஸ்டாண்ட் எதிரில். எண் 4, காந்தி தெரு, 641012', 'எண் 4, காந்தி தெரு', 'பஸ் ஸ்டாண்ட்', '641012'); A('pin 110091 wait 110092 hai', undefined, undefined, '110092'); no('main ghar pe hoon');
+});
+test('pincodes: the one the customer rules out is not used', () => {
+  A('sorry pincode is 400028 not 400014', undefined, undefined, '400028'); A('400013 nahi 400021 hoga', undefined, undefined, '400021'); assert.equal(parseAddress('400013 galat pincode hai').pinWrong, true);
+});
+test('a house number is added, or changed, without touching the street number', () => {
+  const H = (line1: string, said: string, want: string | null) => assert.equal(fixHouseNumber(line1, said), want, said);
+  H('Sri Nilaya, Street No 8, Dilsukhnagar', 'door no is 16-11-511', '16-11-511, Sri Nilaya, Street No 8, Dilsukhnagar'); H('Vijay Block, Laxmi Nagar', 'ghar ka number D-57', 'D-57, Vijay Block, Laxmi Nagar');
+  H('flat 4, 3rd main, Jayanagar', 'flat no 6', 'flat 6, 3rd main, Jayanagar'); H('22 Lake Road', 'flat 5', 'flat 5, 22 Lake Road'); H('Green Villa', 'near temple', null);
 });

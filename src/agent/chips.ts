@@ -21,7 +21,7 @@ const SLOTS: Slot[] = ['morning', 'afternoon', 'evening'];
 
 export function chips(c: Conv, now: number): string[] {
   const l = c.lang, { ask, draft: d } = c.st, t = (k: keyof typeof L) => L[k][l];
-  if (c.status !== 'active') return [];
+  if (c.status !== 'active' && !(c.status === 'needs_ops' && !c.st.handed)) return [];
   if (c.st.stopAsked) return ['STOP', t('deliver')];
   const days = () => openDays(now, d.slot ?? null).map((x) => day(l, x));
   switch (ask) {

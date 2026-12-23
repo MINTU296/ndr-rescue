@@ -1,4 +1,4 @@
-// npm run eval [-- --faults] [-- --show]   Scores the pack's 300 conversations and our own held-out set.
+// npm run eval [-- --faults] [-- --show] [-- --save]   Scores the pack's 300 conversations and our own sets. --save updates eval/last-report.json.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { boot, runSample, type Sample } from './harness.ts';
 
@@ -10,6 +10,7 @@ const sets: [string, Sample[]][] = [['held-out (ours)', read('eval/heldout.jsonl
 if (existsSync('eval/blind.jsonl')) sets.push(['blind (written without seeing the code)', read('eval/blind.jsonl')]);
 if (existsSync('eval/blind2.jsonl')) sets.push(['second blind set (written without seeing the code)', read('eval/blind2.jsonl')]);
 if (existsSync('eval/blind3.jsonl')) sets.push(['third blind set (written without seeing the code)', read('eval/blind3.jsonl')]);
+if (existsSync('eval/blind4.jsonl')) sets.push(['fourth blind set (written without seeing the code)', read('eval/blind4.jsonl')]);
 if (existsSync(`${PACK}/sample_conversations.jsonl`)) sets.unshift(['client pack', read(`${PACK}/sample_conversations.jsonl`)]);
 else console.log(`No pack at ${PACK} (see README), scoring only our own set.`);
 
@@ -39,6 +40,7 @@ for (const [name, samples] of sets) {
 const c = get('SELECT SUM(cost_inr) AS inr, SUM(llm_calls) AS calls, SUM(outcome = \'reattempt\') AS rescued, COUNT(*) AS n FROM conversations')!;
 report.cost = { conversations: c.n, llm_calls: c.calls, llm_inr: c.inr, rescued: c.rescued, inr_per_rescue: c.rescued ? c.inr / c.rescued : null };
 console.log(`\nLLM: ${report.llm}. ${c.calls} calls, ₹${c.inr.toFixed(2)} in total, ₹${(c.inr / Math.max(1, c.rescued)).toFixed(2)} per rescued shipment.`);
-writeFileSync(process.env.EVAL_REPORT || 'eval/last-report.json', JSON.stringify(report, null, 2) + '\n');
+const out = process.env.EVAL_REPORT || (process.argv.includes('--save') ? 'eval/last-report.json' : '');
+if (out) writeFileSync(out, JSON.stringify(report, null, 2) + '\n');
 await w.close();
 process.exit(Object.values(report.sets).some((s: any) => s.correct < s.total) ? 1 : 0); // CI fails on any regression

@@ -13,7 +13,8 @@ export class RateLimiter {
   private readonly windowMs: number;
   private readonly reserve: number;
 
-  constructor(max: number, windowMs = 60_000, reserve = Math.floor(max / 3)) {
+  /** The TMS counts arrivals per 60 s. Our window is longer, because a slow call can arrive seconds after we sent it. */
+  constructor(max: number, windowMs = 62_500, reserve = Math.floor(max / 3)) {
     this.max = max;
     this.windowMs = windowMs;
     this.reserve = reserve;

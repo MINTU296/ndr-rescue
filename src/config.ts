@@ -22,6 +22,8 @@ export const config = {
   tmsRpm: num('TMS_RPM', 28), // the TMS allows 30; keep a little headroom
   tmsTimeoutMs: num('TMS_TIMEOUT_MS', 8000),
   tmsMaxAttempts: num('TMS_MAX_ATTEMPTS', 7),
+  // How many proxies in front of us to believe about the caller's address. With none, a caller could fake it and dodge the login limit.
+  trustProxy: num('TRUST_PROXY', env.RENDER ? 1 : 0),
   opsPassword: env.OPS_PASSWORD || randomBytes(9).toString('base64url'),
   opsPasswordGenerated: !env.OPS_PASSWORD,
   appSecret: env.APP_SECRET || randomBytes(32).toString('hex'),

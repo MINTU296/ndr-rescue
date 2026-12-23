@@ -3,9 +3,9 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import { fileURLToPath } from 'node:url';
 import { BrandSchema, brandConfig, saveBrand } from '../brands.ts';
 import { config } from '../config.ts';
-import { addEvent, all, get, loadNdr, run, saveTenant, upsertShipment } from '../db.ts';
+import { addEvent, all, get, loadNdr, phoneHash, run, saveTenant, upsertShipment } from '../db.ts';
 import { chips } from '../agent/chips.ts';
-import { clock, handleCustomer, loadConv, messagesOf, opsMessage, opsOptOut, opsWrite, release, startConversation, takeOver, type Conv } from '../agent/engine.ts';
+import { clock, DeskError, handleCustomer, loadConv, messagesOf, opsMessage, opsOptOut, opsWrite, release, startConversation, takeOver, type Conv } from '../agent/engine.ts';
 import { day, days, say, soundsLikePromise, when } from '../agent/templates.ts';
 import { clientFor, withLock } from '../agent/writeback.ts';
 import { log } from '../log.ts';
@@ -22,7 +22,7 @@ const maskPhone = (p: string) => p.replace(/\d(?=\d{4})/g, '•');
 export function createApp() {
   const app = express();
   app.disable('x-powered-by');
-  app.set('trust proxy', 1);
+  app.set('trust proxy', config.trustProxy);
   app.use(express.json({ limit: '32kb' }));
   app.use((_q, r, next) => {
     r.set({ 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer', 'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:" });
@@ -140,11 +140,13 @@ export function createApp() {
 
   // The work queue. "desk" is what a person must handle, longest wait first.
   const VIEWS: Record<string, string> = { desk: "c.status IN ('needs_ops','human')", agent: "c.status IN ('active','waiting_tms')", done: "c.status IN ('resolved','closed','opted_out')" };
+  /** A customer who calls the desk gives a phone number. Only its hash is stored in a column, so the whole number is needed. */
+  const byPhone = (s: string) => (/^[\d\s()+-]{10,}$/.test(s) && s.replace(/\D/g, '').length >= 10 ? phoneHash(s) : '');
   const search = (q: Request): [string, unknown[]] => {
     const w = ['1=1'], p: unknown[] = [];
     for (const k of ['reason', 'brand', 'lang', 'channel'] as const) { const v = str(q.query[k]); if (v) { w.push(`c.${k} = ?`); p.push(v); } }
     const s = str(q.query.q).trim().replace(/[\\%_]/g, '\\$&');
-    if (s) { w.push(`(c.awb LIKE ? ESCAPE '\\' OR s.customer_name LIKE ? ESCAPE '\\')`); p.push(`%${s}%`, `%${s}%`); }
+    if (s) { w.push(`(c.awb LIKE ? ESCAPE '\\' OR s.customer_name LIKE ? ESCAPE '\\' OR s.phone_hash = ?)`); p.push(`%${s}%`, `%${s}%`, byPhone(s)); }
     return [w.join(' AND '), p];
   };
   const FROM = 'FROM conversations c JOIN shipments s ON s.tenant = c.tenant AND s.awb = c.awb';
@@ -154,6 +156,7 @@ export function createApp() {
     const [W, p] = search(q), v = str(q.query.view), view = VIEWS[v] ?? '1=1';
     const counts = get(`SELECT COUNT(*) AS every, ${Object.entries(VIEWS).map(([k, x]) => `COALESCE(SUM(${x}),0) AS ${k}`).join(', ')} ${FROM} WHERE ${W}`, ...p);
     r.json({ counts, rows: all(`SELECT c.id, c.awb, c.brand, c.reason, c.status, c.lang, c.channel, c.outcome, c.needs_ops, c.updated_at, s.customer_name, ${SINCE} AS since,
+      (SELECT text FROM messages m WHERE m.conv = c.id AND m.role = 'customer' AND m.at >= ${SINCE} ORDER BY m.id DESC LIMIT 1) AS new_text,
       (SELECT text FROM messages m WHERE m.conv = c.id ORDER BY m.id DESC LIMIT 1) AS last_text, (SELECT role FROM messages m WHERE m.conv = c.id ORDER BY m.id DESC LIMIT 1) AS last_role
       ${FROM} WHERE ${W} AND ${view} ORDER BY ${v === 'desk' ? 'since' : 'c.updated_at DESC'}, c.rowid LIMIT 200`, ...p) });
   });
@@ -255,7 +258,8 @@ export function createApp() {
     if (e?.type === 'entity.parse.failed') return void r.status(400).json({ error: 'invalid JSON' });
     log.error('request_failed', { path: q.path.replace(/\/c\/.*/, '/c/…'), why: e?.message });
     if (e instanceof TmsError) return void r.status(e.status === 401 ? 401 : 503).json({ error: e.status === 401 ? 'the TMS rejected this key' : 'the TMS is not responding, try again' });
-    r.status(e?.message === 'Take over the conversation first' || e?.message === 'Customer opted out' ? 409 : 500).json({ error: e?.message === 'Take over the conversation first' || e?.message === 'Customer opted out' ? e.message : 'Something went wrong.' });
+    const known = e instanceof DeskError;
+    r.status(known ? 409 : 500).json({ error: known ? e.message : 'Something went wrong.' });
   });
   return app;
 }

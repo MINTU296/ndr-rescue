@@ -11,9 +11,11 @@
 ## Role-play: explaining a wrong reschedule to Ritu
 Say what happened, the effect, the cause, the fix, in that order. Example:
 
-> "Ritu, one customer was booked for Thursday and wanted Friday. The courier made a wasted trip, and I have already called the desk to rebook it. The timeline shows the customer wrote 'not Thursday, Friday', our agent read it as Thursday, showed 'Thursday evening, correct?', and the customer replied 'ok'. So the confirmation was there, but our reading was wrong and we relied on a quick 'ok'. I have added that sentence to our test set and fixed the rule, and I am checking every booking this week where the customer named two days. I will send you that count today."
+> "Ritu, one customer was booked for Thursday and wanted Friday. The courier made a wasted trip. Fatima's team has called the customer, said sorry, and booked Friday evening; nobody offered money. If the courier charges us for the empty trip, that cost is ours, not the brand's, and I will bring you the amount. The timeline shows what happened: the customer wrote 'not Thursday, Friday', our agent read Thursday, asked 'Thursday evening, correct?', and the customer replied 'ok'. So we did confirm, but our reading was wrong and we relied on a quick 'ok'. I have fixed that rule and added the sentence to our tests. I am now checking every booking this week where the customer named two days, and you will have that count today."
 
-Do not blame the customer for saying "ok". Do not say "the AI made a mistake". Open the timeline and show it.
+Do not blame the customer for saying "ok". Do not say "the AI made a mistake". Open the timeline and show it. If she asks whether it can happen again: yes, about one new customer in ten is misread at first; the confirmation catches most of those, and 50 chats read by hand each day catch the rest.
+
+**If she asks about the courier penalty:** it is for the *same parcel booked twice*. This was one booking on the wrong day, so check with Karan whether a penalty applies at all before promising an answer.
 
 **If she asks "can it double-book?"** Every write has a key saved before it is sent, so a retry is recognised by the TMS. Before booking we read the shipment, so we do not book over the desk. A customer can change a confirmed slot once, and that replaces the date in the TMS; after that a person handles it.
 
@@ -22,7 +24,11 @@ Do not blame the customer for saying "ok". Do not say "the AI made a mistake". O
 
 **Why rules first?** Most replies are "kal shaam" or "yes". Rules answer those free, instantly, and when the LLM is down.
 
-**What did you leave out?** Real WhatsApp, voice, and proving RTO reduction. The first two need approvals. The third needs a delivered event and a control group.
+**What did you leave out?** Real WhatsApp, voice, and proving RTO reduction. WhatsApp needs business approval. A voice call could be shown with a Twilio test account, and it would help the 38% who did not pick up. We left it out on purpose: speech in four languages is a second way to misread people, and we wanted the write-back right first. Proving fewer returns needs a delivered event and a control group.
+
+**18% fail but 31% come back. How?** Those cannot share the same base. We ask Ritu before week 1 and measure both until then. See the discovery note.
+
+**What does the accuracy number mean?** Look at the first run on chats the code had never seen, in the README, not at the 100% on chats we already fixed. Returns and opt-outs matter most, because those cannot be undone.
 
 **What breaks at 10 times the volume?** The TMS limit first: 30 calls a minute, and each rescue uses about 3 to 5. Ask for a higher limit or a bulk endpoint. Then SQLite, which allows one server only; move to Postgres.
 
