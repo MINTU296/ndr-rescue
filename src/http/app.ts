@@ -5,7 +5,7 @@ import { BrandSchema, brandConfig, saveBrand } from '../brands.ts';
 import { config } from '../config.ts';
 import { addEvent, all, get, loadNdr, phoneHash, run, saveTenant, upsertShipment } from '../db.ts';
 import { chips } from '../agent/chips.ts';
-import { checkTms, clock, DeskError, handleCustomer, loadConv, messagesOf, opsMessage, opsOptOut, opsWrite, release, startConversation, takeOver, type Conv } from '../agent/engine.ts';
+import { checkTms, clock, DeskError, fit, handleCustomer, loadConv, messagesOf, mustHave, opsMessage, opsOptOut, opsWrite, release, startConversation, takeOver, type Conv } from '../agent/engine.ts';
 import { day, days, say, soundsLikePromise, when } from '../agent/templates.ts';
 import { clientFor, withLock, within } from '../agent/writeback.ts';
 import { log } from '../log.ts';
@@ -159,6 +159,8 @@ export function createApp() {
   };
   const who = (r: Response) => r.locals.who as string;
   ops.get('/metrics', (_q, r) => r.json({
+    // The newest customer who waits for this person, or for anybody: the page rings when it changes.
+    ping: get(`SELECT c.id, s.customer_name AS name, ${SINCE} AS since ${FROM} WHERE c.channel = 'web' AND since IS NOT NULL AND (c.status = 'needs_ops' OR (c.status = 'human' AND COALESCE(c.desk, ?1) = ?1)) ORDER BY since DESC LIMIT 1`, who(r)) ?? null,
     me: who(r), ...metrics({}, pilot.tenant), quiet: isQuiet(clock.now()), quiet_hours: [config.quietStart, config.quietEnd],
     phone: { on: !callsOff(), auto: config.autoCalls, test: config.callTestNumber.slice(-4) },
     pilot: { on: Boolean(pilot.tenant), auto: outreachOn(), last_sync: pilot.lastSync, error: pilot.lastError, total: pilot.total, seen: get('SELECT COUNT(*) AS n FROM shipments WHERE tenant = ?', pilot.tenant)!.n },
@@ -173,13 +175,16 @@ export function createApp() {
 
   // The work queue. "desk" is what a person must handle, longest wait first.
   const VIEWS: Record<string, string> = { desk: "c.status IN ('needs_ops','human')", agent: "c.status IN ('active','waiting_tms')", done: "c.status IN ('resolved','closed','opted_out')" };
-  /** A customer who calls the desk gives a phone number. Only its hash is stored in a column, so the whole number is needed. */
+  /** A customer who calls the desk gives a phone number, or its last digits. */
   const byPhone = (s: string) => (/^[\d\s()+-]{10,}$/.test(s) && s.replace(/\D/g, '').length >= 10 ? phoneHash(s) : '');
-  const search = (q: Request): [string, unknown[]] => {
+  const lastDigits = (s: string) => (/^[\d\s-]{4,}$/.test(s) && s.replace(/\D/g, '').length < 10 ? '%' + s.replace(/\D/g, '') : '');
+  const PHONE_END = "json_extract(s.ndr, '$.customer.phone') LIKE ?";
+  const search = (q: Request, me: string): [string, unknown[]] => {
     const w = ['1=1'], p: unknown[] = [];
     for (const k of ['reason', 'brand', 'lang', 'channel'] as const) { const v = str(q.query[k]); if (v) { w.push(`c.${k} = ?`); p.push(v); } }
+    if (q.query.mine) { w.push("c.status = 'human' AND c.desk = ?"); p.push(me); }
     const s = str(q.query.q).trim().replace(/[\\%_]/g, '\\$&');
-    if (s) { w.push(`(c.awb LIKE ? ESCAPE '\\' OR s.customer_name LIKE ? ESCAPE '\\' OR s.phone_hash = ?)`); p.push(`%${s}%`, `%${s}%`, byPhone(s)); }
+    if (s) { w.push(`(c.awb LIKE ? ESCAPE '\\' OR s.customer_name LIKE ? ESCAPE '\\' OR s.phone_hash = ? OR ${PHONE_END})`); p.push(`%${s}%`, `%${s}%`, byPhone(s), lastDigits(s)); }
     return [w.join(' AND '), p];
   };
   const FROM = 'FROM conversations c JOIN shipments s ON s.tenant = c.tenant AND s.awb = c.awb';
@@ -188,7 +193,7 @@ export function createApp() {
   const REPLIED = "(SELECT MAX(m.id) FROM messages m WHERE m.conv = c.id AND m.role = 'ops')";
   const SINCE = `CASE WHEN (SELECT at FROM messages m WHERE m.id = ${REPLIED}) >= ${HANDED} THEN (SELECT MIN(m.at) FROM messages m WHERE m.conv = c.id AND m.role = 'customer' AND m.id > ${REPLIED}) ELSE COALESCE(NULLIF(${HANDED}, 0), c.updated_at) END`;
   ops.get('/conversations', (q, r) => {
-    const [W, p] = search(q), v = str(q.query.view), view = VIEWS[v] ?? '1=1';
+    const [W, p] = search(q, who(r)), v = str(q.query.view), view = VIEWS[v] ?? '1=1';
     const counts = get(`SELECT COUNT(*) AS every, ${Object.entries(VIEWS).map(([k, x]) => `COALESCE(SUM(${x}),0) AS ${k}`).join(', ')} ${FROM} WHERE ${W}`, ...p);
     const limit = Math.min(2000, Math.max(1, Math.trunc(Number(str(q.query.limit))) || 200)); // the page asks for more when somebody scrolls that far
     r.json({ counts, rows: all(`SELECT c.id, c.desk, c.awb, c.brand, c.reason, c.status, c.lang, c.channel, c.outcome, c.needs_ops, c.updated_at, s.customer_name, ${SINCE} AS since,
@@ -198,7 +203,7 @@ export function createApp() {
   });
   /** For brands and finance. No phone numbers or addresses. A leading quote stops a spreadsheet from running a cell as a formula. */
   ops.get('/export.csv', (q, r) => {
-    const [W, p] = search(q), cell = (v: unknown) => { const t = String(v ?? ''); return '"' + (/^[=+\-@\t\r]/.test(t) ? "'" + t : t).replaceAll('"', '""') + '"'; };
+    const [W, p] = search(q, who(r)), cell = (v: unknown) => { const t = String(v ?? ''); return '"' + (/^[=+\-@\t\r]/.test(t) ? "'" + t : t).replaceAll('"', '""') + '"'; };
     const at = (t: number | null) => (t ? new Date(t + 5.5 * 3600_000).toISOString().slice(0, 16).replace('T', ' ') : '');
     const rows = all(`SELECT c.awb, c.brand, c.reason, c.lang, c.status, c.outcome, c.needs_ops, c.contacted_at, c.resolved_at, c.state, c.cost_inr, json_extract(s.ndr, '$.cod_amount') AS amount ${FROM} WHERE ${W} AND ${VIEWS[str(q.query.view)] ?? '1=1'} ORDER BY c.created_at DESC`, ...p);
     const out = rows.map((x) => { const b = JSON.parse(x.state).booked; return [x.awb, x.brand, x.reason, x.lang, x.status, x.outcome, b?.date, b?.slot, x.amount, at(x.contacted_at), at(x.resolved_at), x.needs_ops, x.cost_inr.toFixed(2)].map(cell).join(','); });
@@ -209,7 +214,7 @@ export function createApp() {
     const skipped = str(q.query.state) === 'skipped', w = ['tenant = ?', skipped ? "outreach IN ('skipped','suppressed')" : "outreach = 'pending'"], p: unknown[] = [pilot.tenant];
     for (const k of ['reason', 'brand'] as const) { const v = str(q.query[k]); if (v) { w.push(`${k} = ?`); p.push(v); } }
     const s = str(q.query.q).trim().replace(/[\\%_]/g, '\\$&'), W = () => w.join(' AND ');
-    if (s) { w.push(`(awb LIKE ? ESCAPE '\\' OR customer_name LIKE ? ESCAPE '\\' OR phone_hash = ?)`); p.push(`%${s}%`, `%${s}%`, byPhone(s)); }
+    if (s) { w.push(`(awb LIKE ? ESCAPE '\\' OR customer_name LIKE ? ESCAPE '\\' OR phone_hash = ? OR ${PHONE_END.replace('s.ndr', 'ndr')})`); p.push(`%${s}%`, `%${s}%`, byPhone(s), lastDigits(s)); }
     const from = Math.max(0, Math.trunc(Number(str(q.query.offset))) || 0);
     r.json({ total: get(`SELECT COUNT(*) AS n FROM shipments WHERE ${W()}`, ...p)!.n,
       rows: all(`SELECT awb, brand, reason, customer_name, attempted_at, json_extract(ndr, '$.attempt_no') AS attempt_no, json_extract(ndr, '$.courier_remark') AS remark, json_extract(ndr, '$.cod_amount') AS amount, json_extract(ndr, '$.address.city') AS city${skipped ? ", (SELECT json_extract(e.detail, '$.why') FROM events e WHERE e.tenant = shipments.tenant AND e.awb = shipments.awb AND e.type = 'not_contacted' ORDER BY e.id DESC LIMIT 1) AS why" : ''} FROM shipments WHERE ${W()} ORDER BY attempted_at DESC LIMIT 50 OFFSET ?`, ...p, from) });
@@ -224,10 +229,11 @@ export function createApp() {
   /** Every day and time the TMS would accept right now. */
   const openSlots = () => openDays(clock.now()).map((d) => ({ date: d, label: day('en', d), slots: (['morning', 'afternoon', 'evening'] as Slot[]).filter((s) => !checkDate(d, s, clock.now())) }));
   /** Ready answers for the desk, in the customer's language. */
-  const canned = (c: Conv) => [
+  const canned = (c: Conv) => ([
     ['Apologise', say(c.lang, 'sorry')], ['Ask day and time', say(c.lang, 'ask_when', { days: days(c.lang, openDays(clock.now())) })], ['Ask for the address', say(c.lang, 'ask_address')],
-    ['Online or cash?', say(c.lang, 'ask_payment')], ['Deliver or return?', say(c.lang, 'want_or_return')], ['No discounts', say(c.lang, 'no_promise')], ['Thank you', say(c.lang, 'bye')],
-  ].map(([label, text]) => ({ label, text }));
+    ...(brandConfig(c.brand).actions.includes('prepaid') ? [['Online or cash?', say(c.lang, 'ask_payment')]] : []), ['Deliver or return?', say(c.lang, fit(c.brand, 'want_or_return'))], ['No discounts', say(c.lang, fit(c.brand, 'no_promise'))], ['Thank you', say(c.lang, 'bye')],
+  ] as [string, string][]).map(([label, text]) => ({ label, text }));
+  const eventsOf = (tenant: string, awb: string) => all('SELECT at, type, detail FROM events WHERE tenant=? AND awb=? ORDER BY id', tenant, awb).map((e) => ({ ...e, detail: JSON.parse(e.detail) }));
   ops.get('/conversations/:id', (q, r) => {
     const c = conv(q, r); if (!c) return;
     const n: Ndr = loadNdr(c.tenant, c.awb)!, d = c.st.draft;
@@ -239,8 +245,15 @@ export function createApp() {
       draft: { date: d.date, slot: d.slot, line1: d.line1, landmark: d.landmark, pincode: d.pincode, prepaid: d.prepaid, rto: d.rto, call_first: d.callFirst },
       customer: { name: n.customer.name, phone: maskPhone(n.customer.phone) }, address: fixed ? { city: n.address.city, ...JSON.parse(fixed.body) } : n.address, amount: n.cod_amount, items: n.items, remark: n.courier_remark, attempt_no: n.attempt_no, attempted_at: n.attempted_at,
       open_slots: openSlots(), canned: canned(c), call: callInfo(c),
-      messages: messagesOf(c.id), timeline: all('SELECT at, type, detail FROM events WHERE tenant=? AND awb=? ORDER BY id', c.tenant, c.awb).map((e) => ({ ...e, detail: JSON.parse(e.detail) })),
+      messages: messagesOf(c.id), timeline: eventsOf(c.tenant, c.awb),
     });
+  });
+  /** Everything known about one parcel, chat or not: what we did, and what the TMS wrote down itself. */
+  ops.get('/shipments/:awb/history', async (q, r) => {
+    const awb = str(q.params.awb), tenant = str(q.query.chat) ? loadConv(str(q.query.chat))?.tenant ?? '' : pilot.tenant, n = loadNdr(tenant, awb);
+    if (!n) return void r.status(404).json({ error: 'Not found' });
+    const s = await clientFor(tenant).getShipment(awb);
+    r.json({ awb, name: n.customer.name, status: s.status, next_attempt: s.next_attempt, tms: s.timeline ?? [], ours: eventsOf(tenant, awb) });
   });
   /** The desk needs the number to call. Each look is written to the timeline. */
   ops.post('/conversations/:id/phone', (q, r) => {
@@ -251,6 +264,7 @@ export function createApp() {
   });
   ops.post('/conversations/:id/call', async (q, r) => {
     const c = conv(q, r); if (!c) return;
+    mustHave(c, who(r));
     if (!config.callTestNumber && isQuiet(clock.now())) return void r.status(409).json({ error: `It is between ${config.quietStart}:00 and ${config.quietEnd}:00, when we do not call customers.` });
     await startCall(c.id, 'desk'); r.json({ ok: true });
   });

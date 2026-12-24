@@ -1,3 +1,4 @@
+import { brandConfig } from '../brands.ts';
 import { openDays, checkDate } from '../nlu/when.ts';
 import type { Lang } from '../nlu/text.ts';
 import type { Slot } from '../tms/client.ts';
@@ -23,17 +24,18 @@ export function chips(c: Conv, now: number): string[] {
   const l = c.lang, { ask, draft: d } = c.st, t = (k: keyof typeof L) => L[k][l];
   if (c.status !== 'active' && !(c.status === 'needs_ops' && !c.st.handed)) return [];
   if (c.st.stopAsked) return ['STOP', t('deliver')];
-  const days = () => openDays(now, d.slot ?? null).map((x) => day(l, x));
+  const can = brandConfig(c.brand).actions, only = (x: string, a: 'prepaid' | 'rto') => (can.includes(a) ? [x] : []); // no button for what the brand has switched off
+  const days = () => openDays(now, d.slot ?? null).filter((x) => x !== c.st.avoid).map((x) => day(l, x));
   switch (ask) {
     case 'open':
       if (c.reason === 'ADDRESS_ISSUE') return [];
-      if (c.reason === 'COD_NOT_READY') return [t('online'), t('cash')];
-      if (c.reason === 'CUSTOMER_REFUSED') return [t('deliver'), t('giveBack')];
+      if (c.reason === 'COD_NOT_READY') return can.includes('prepaid') ? [t('online'), t('cash')] : days();
+      if (c.reason === 'CUSTOMER_REFUSED') return [t('deliver'), ...only(t('giveBack'), 'rto')];
       return days();
     case 'when': case 'day': return days();
     case 'slot': return SLOTS.filter((s) => !checkDate(d.date!, s, now)).map((s) => slot(l, s));
     case 'payment': return [t('online'), t('cash')];
-    case 'choice': return [t('deliver'), t('giveBack')];
+    case 'choice': return [t('deliver'), ...only(t('giveBack'), 'rto')];
     case 'landmark': return [t('noLandmark')];
     case 'confirm': return [t('yes'), t('change')];
     case 'confirm_rto': return [t('yes'), t('deliver')];

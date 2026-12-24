@@ -148,7 +148,8 @@ test('days and times: slips, sounds, and English words in other scripts', () => 
 });
 test('half an answer with words nobody could place goes to the model', () => {
   assert.equal(rulesAreEnough('come in the evening on zxqvday', understandRules('come in the evening on zxqvday', NOW)), false);
-  for (const t of ['evening please', 'kal bhej do bhai', 'tomorrow', 'நாளைக்கு கொண்டு வாங்க']) assert.equal(rulesAreEnough(t, understandRules(t, NOW)), true, t);
+  assert.equal(rulesAreEnough('ya i refused. it came too late, already bought from a shop', understandRules('ya i refused. it came too late, already bought from a shop', NOW)), false);
+  for (const t of ['Cash nahi tha. Online pay kar sakta hoon kya?', 'evening please', 'kal bhej do bhai', 'tomorrow', 'நாளைக்கு கொண்டு வாங்க']) assert.equal(rulesAreEnough(t, understandRules(t, NOW)), true, t);
 });
 test('"I do not know" is not a no, and the language someone does not want is not the one they get', () => {
   for (const t of ['pata nahi', 'पता नहीं', 'idk', 'தெரியல']) { const n = understandRules(t, NOW); assert.ok(n.flags.has('dont_know') && !n.no && !n.yes, t); }

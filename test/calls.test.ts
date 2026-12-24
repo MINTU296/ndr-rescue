@@ -157,7 +157,7 @@ test('real customers are only called on purpose, and a test number always wins',
 });
 test('the desk can start a call; with no result the chat stays where it was', async () => {
   const x = await chat(); await w.engine.takeOver(x.id); assert.equal((await ops(`/conversations/${x.id}/call`, {})).status, 200); let v = (await ops('/conversations/' + x.id)).body.call; assert.equal(v.live, true); await phone.decline(await phone.ring()); assert.equal(x.conv().status, 'human');
-  v = (await ops('/conversations/' + x.id)).body.call; assert.equal(v.live, false); assert.equal(v.last.result, 'no_answer'); assert.equal((await ops(`/conversations/${x.id}/call`, {})).status, 200); await play('1', '2', '1', '1'); assert.equal(x.conv().status, 'resolved'); assert.equal((await ops(`/conversations/${x.id}/call`, {})).status, 409);
+  v = (await ops('/conversations/' + x.id)).body.call; assert.equal(v.live, false); assert.equal(v.last.result, 'no_answer'); assert.equal((await ops(`/conversations/${x.id}/call`, {})).status, 200); await play('1', '2', '1', '1'); assert.equal(x.conv().outcome, 'reattempt'); assert.equal(x.conv().status, 'human', 'whoever took the chat keeps it'); assert.equal((await ops(`/conversations/${x.id}/call`, {})).status, 409);
 });
 test('a desk call that only got keys pressed: the agent still follows up in the chat', async () => {
   const x = await chat(); await ops(`/conversations/${x.id}/call`, {}); const { c } = await play('1'); await phone.hangUp(c); assert.equal(x.conv().status, 'active'); w.t.now += 46 * M; await w.orch.followUps(); assert.ok(x.conv().reminded_at);

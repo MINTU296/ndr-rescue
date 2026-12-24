@@ -3,8 +3,8 @@ import { after, before, beforeEach, test } from 'node:test';
 import { boot, NOW, type World } from '../eval/harness.ts';
 
 /** What the TMS must look like after an outage in which customers kept talking and changing their minds. */
-let w: World; let db: typeof import('../src/db.ts'); let wb: typeof import('../src/agent/writeback.ts'); let cfg: any;
-before(async () => { w = await boot(); db = await import('../src/db.ts'); wb = await import('../src/agent/writeback.ts'); cfg = (await import('../src/config.ts')).config; cfg.tmsMaxAttempts = 2; });
+let w: World; let db: typeof import('../src/db.ts'); let cfg: any;
+before(async () => { w = await boot(); db = await import('../src/db.ts'); cfg = (await import('../src/config.ts')).config; cfg.tmsMaxAttempts = 2; });
 beforeEach(() => { healthy(); w.t.now = NOW; });
 /** One TMS call that fails while the rest works, and an answer that takes its time. */
 let broken: RegExp | null = null, slow = 0; const real = globalThis.fetch;

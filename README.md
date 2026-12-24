@@ -1,6 +1,6 @@
 # NDR rescue agent for Dellivery
 
-When a cash-on-delivery parcel cannot be delivered, this agent chats with the customer in English, Hindi, Hinglish or Tamil, fixes the problem, and writes the result to Dellivery's transport system (TMS). If nobody answers the chat, it can phone the customer. The NDR desk watches every chat, takes over when a person is needed, and can fix the delivery itself.
+When a cash-on-delivery parcel cannot be delivered, this agent chats with the customer in English, Hindi, Hinglish or Tamil, fixes the problem, and writes the result to Dellivery's transport system (TMS). If nobody answers the chat, the desk can have it phone the customer. The NDR desk watches every chat, takes over when a person is needed, and can fix the delivery itself.
 
 [Discovery note](docs/discovery.md) · [Walkthrough prep](docs/walkthrough.md)
 
@@ -21,11 +21,13 @@ The agent messages nobody until you turn on automatic outreach on the console's 
 
 ## The two screens
 **Desk console, `/ops`**
-- **Chats:** the ones that need a person come first, longest wait on top, with the customer's latest message. The waiting time stops when the desk replies and starts again with the customer's next message. Search by name, AWB or full phone number. Open one to read it, take over, or fix it: book a delivery, correct the address (with a pincode check), send a payment link, return the order, or opt the customer out (this cannot be undone, the TMS has no call for it). Once phone calls are set up, the desk can also call the customer from here. Each fix goes through the same safe write-back as the agent. If somebody has booked another slot in the TMS meanwhile, the console shows that slot and asks before replacing it.
-- **Several people:** sign in with a name. A chat shows who has it, nobody else can write in it without taking it over first, and the timeline says who did what. Signing out ends the session on the server.
+- **Chats:** the ones that need a person come first, longest wait on top, with the customer's latest message. The waiting time stops when the desk replies and starts again with the customer's next message. Search by name, AWB or phone number (its last digits are enough), or show only the chats you took over. Open one to read it, take over, or fix it: book a delivery, correct the address (with a pincode check), send a payment link, return the order, or opt the customer out (this cannot be undone, the TMS has no call for it). Once phone calls are set up, the desk can also call the customer from here. Each fix goes through the same safe write-back as the agent. If somebody has booked another slot in the TMS meanwhile, the console shows that slot and asks before replacing it.
+- **Alerts:** a new customer waiting for a person gives a sound and a notice, which you can turn off.
+- **Several people:** sign in with a name. A chat shows who has it, nobody else can write in it without taking it over first, and the timeline says who did what. A chat you took over stays yours, also after you book a delivery in it, until you give it back. Signing out ends the session on the server.
+- **History:** what the TMS recorded for a parcel next to what happened in this console, for every parcel, also those without a chat.
 - **Not contacted:** every failed parcel without a chat, with search and filters, and the ones the agent skipped, with the reason (already booked, returned or opted out in the TMS). Starting a chat in quiet hours asks first.
 - **Performance:** rescues, speed of first contact against the 30-minute promise (parcels still waiting count as late), reply rate, time to resolve, cost per rescue and return freight avoided, split by reason, brand and language. A rescued parcel that fails again no longer counts as rescued.
-- **Brand rules:** tone, languages and allowed actions for each brand.
+- **Brand rules:** tone, languages and allowed actions for each brand. The agent does not offer what a brand does not allow, not even as a tap reply.
 - Phone numbers are hidden until someone asks, and each look is written to the timeline. `/api/ops/export.csv` has no phones or addresses.
 
 **Customer chat, `/c/<token>`:** works on a phone in all four languages. Tap replies cover the usual answers and are sent as ordinary text, so typing works the same way.
@@ -50,18 +52,20 @@ TMS --poll / webhook--> orchestrator --> agent <--> customer chat (/c/<token>)
 | Polling, outreach, reminders | `src/orchestrator.ts` |
 | HTTP, test hooks, console API | `src/http/` |
 
-**No double bookings.** The write and its idempotency key are saved the moment the customer confirms, before anything is sent. A lost response is retried with the same key. If the TMS stays down, the write waits in an outbox and the customer is told once it is saved. If the customer changes their mind meanwhile, only the last decision is sent, and the customer is told about that one only. A booking confirmed before STOP is still saved, without another message. After 6 hours without an answer the desk takes over and is told to check the TMS. A slot is not booked if its time has passed or the new address was refused. Before booking, the agent reads the shipment so it never overwrites the desk. The desk itself can replace a booking, but only the exact one it was shown.
+**No double bookings.** The write and its idempotency key are saved the moment the customer confirms, before anything is sent. A lost response is retried with the same key. If the TMS stays down, the write waits in an outbox and the customer is told once it is saved. If the customer changes their mind meanwhile, only the last decision is sent, and the customer is told about that one only. A customer can change a booked slot four times, then a person takes over. A booking confirmed before STOP is still saved, without another message. After 6 hours without an answer the desk takes over and is told to check the TMS. A slot is not booked if its time has passed or the new address was refused. Before every write the agent reads the shipment, so it never overwrites the desk and never changes an order that is already going back. The desk itself can replace a booking, but only the exact one it was shown.
 
 **Survives a crash.** Each customer message is saved as "not answered" until its reply is saved, and each write as "not told" until the chat knows the result. After a restart both are picked up again, without a second booking or a second message.
 
 **Slow TMS.** A live customer waits at most about 12 seconds (`REPLY_CAP_SEC`), then hears "noted" and gets the result later. The test hooks wait up to 85 seconds instead, because they must answer after the write.
 
-**No promises.** The LLM only labels a message. Replies come from fixed templates. The console blocks desk messages that offer refunds, discounts or free delivery; it is a word filter, tested on 96 wordings in four languages, so a new trick could get past it. Any amount other than the one due is blocked too.
+**No promises.** The LLM only labels a message. Replies come from fixed templates. The console blocks desk messages that offer refunds, discounts or free delivery; it is a word filter, tested on 195 wordings in four languages, so a new trick could get past it. It also stops a few harmless sentences, and the desk has to reword those. Any amount other than the one due is blocked too.
 
-**Personal data.** Names, numbers (also spelled out), emails, links, places and address clauses are hidden before the LLM sees a message (`src/nlu/mask.ts`). All 178 messages in our two test lists come out clean, in four languages; a rare name written in lower case could still slip through. Addresses are parsed locally. Logs contain no message text. The app's own database does store chats and customer details, which the desk needs; TMS keys in it are encrypted.
+**Personal data.** Names, numbers (also spelled out), emails, links, places and address clauses are hidden before the LLM sees a message (`src/nlu/mask.ts`). All 300 messages in our test lists come out clean, in four languages, also village addresses without a house number; a rare name written in lower case could still slip through. Addresses are parsed locally. Logs contain no message text. The app's own database does store chats and customer details, which the desk needs; TMS keys in it are encrypted.
 
 ## Phone calls
-For customers who answer neither the chat nor the reminder. An automated voice calls once, in English, Hindi or Tamil (Hinglish customers hear Hindi), and the customer presses keys:
+For customers who answer neither the chat nor the reminder. The client asked for "one reminder, then my team", so **by default only the desk starts a call**, with a button. `AUTO_CALLS=1` lets the agent place that one call by itself, once Ritu and legal agree.
+
+An automated voice calls once, in English, Hindi or Tamil (Hinglish customers hear Hindi), and the customer presses keys:
 
 | Key | What happens |
 |---|---|
@@ -100,10 +104,10 @@ The TMS sandbox gives every test NDR the same phone number. So in these test cha
 
 ## Tests and accuracy
 ```
-npm test                    # 178 tests, including lost responses, TMS outages, crashes and phone calls
+npm test                    # 197 tests, including lost responses, TMS outages, crashes and phone calls
 npm run eval                # scores conversations by the final state of a fake TMS
 npm run eval -- --faults    # same, with 10% errors and 30% of write responses lost
-npm run eval -- --save      # also updates eval/last-report.json
+npm run eval -- --save      # also updates eval/last-report.json (the pushed one: rules only, no faults)
 npm run smoke               # plays customers against a running app and the real sandbox
 ```
 `npm run eval` scores the client's 300 samples if the pack is unzipped to `data/pack`. The pack is not in this repo.
@@ -120,11 +124,12 @@ Results with **local rules only, no LLM**, unless a row says otherwise:
 | Fourth blind set, 100, written the same way | 82 (82.0%), measured before those fixes were committed; the commit before gives 80; 85 with Sonnet | 100 |
 | Fifth set, 140, written by an outside reviewer | 128 (91.4%); 130 with Sonnet | 140 |
 | **Sixth blind set, 100, written the same way as the first four** | **79 (79.0%); 88 with Claude Sonnet 5.6 on** | 100 |
+| **Judge set, 205, written by outside judges without seeing the code** | **196 (95.6%); 198 (96.6%) with Sonnet** | 204 of the 204 kept in this repo |
 | Probes, 41, written by reviewers to break the agent | kept as tests | 41 |
 
-**Expect about 88% on new customers with Sonnet on, and about 79% with rules only. Not 100%.** The last column is on conversations we had already seen and fixed. The first run on the newest set is the honest number, and with 100 conversations it could be 6 to 8 points off either way. The rules were written after reading the client pack, so its score says little about new phrasing.
+**Expect 88 to 97% on new customers with Sonnet on, and 79 to 96% with rules only. Not 100%.** The last column is on conversations we had already seen and fixed. The first runs on the two newest sets, in bold, are the honest numbers. The sixth is full of slang and half sentences, the judges' chats are plainer, and real customers will be somewhere between. The rules were written after reading the client pack, so its score says little about new phrasing.
 
-Two things this set taught us:
+Two things the sixth set taught us:
 - **Adding wordings does not help with new customers.** The version before the last round of added phrases also scored 79 with rules only, and no chat ended differently. The gain on new phrasing comes from the model, so run it with a key.
 - **The score is kinder than a reader.** It checks that the right parts are in an address, not that nothing else is. Reading the saved addresses by eye found four more with stray words. Those are fixed and tested, but the first-run numbers above do not count them.
 
@@ -141,8 +146,10 @@ First run on the sixth set, with Sonnet, by what the customer wanted:
 
 So 6 of 100 ended with something wrong in the TMS. The two returns were the worst, because a return cannot be undone: while the agent asked "shall we send it back?", it ignored "can I pay online?" and took the next "ok, send the link" as a yes. Now any other wish at that question cancels the return, and a yes with words the agent cannot place is asked again. All of these are fixed and in the tests, so this set can no longer tell us how the agent does on new chats. The next measurement needs a new one.
 
+The checks run on GitHub for every push (`.github/workflows/ci.yml`), but they have **never completed there**: the account's billing is locked, so every run so far stopped before it started. The numbers above come from a local machine.
+
 ## Cost per rescue
-The console shows the measured cost. Rules answer most messages for free. On 100 conversations it had never seen, Claude Sonnet 5.6 at medium effort was called 63 times and cost ₹25.35: about ₹0.40 a call, ₹0.25 a conversation and ₹0.42 per rescued order. WhatsApp fees are not included: set `CHANNEL_COST_INR`. A phone call costs about ₹4.50 for each started minute to an Indian mobile (Twilio's list price, December 2026) and is counted in the cost per rescue.
+The console shows the measured cost. Rules answer most messages for free. On 100 conversations it had never seen, Claude Sonnet 5.6 at medium effort was called 63 times and cost ₹25.35: about ₹0.40 a call, ₹0.25 a conversation and ₹0.42 per rescued order. On the judges' plainer 204 conversations it was called 35 times: ₹14.53 in all, ₹0.14 per rescued order. WhatsApp fees are not included: set `CHANNEL_COST_INR`. A phone call costs about ₹4.50 for each started minute to an Indian mobile (Twilio's list price, December 2026) and is counted in the cost per rescue.
 
 The default is Claude Sonnet 5.6 at medium effort; change it with `LLM_MODEL` and `LLM_EFFORT`, and update the two price settings with it. If you switch to Claude Opus 5.6, clear it with Dellivery's legal team first: Anthropic requires 30-day retention of requests for that model.
 
@@ -176,7 +183,7 @@ The test hooks are open to anyone who has the URL, so set a spending limit on th
 
 ## Known limits
 - One server only: SQLite and in-memory locks.
-- About 7 bookings a minute per TMS key: each needs at least 4 calls and the TMS allows 30 a minute. In a burst of 12 test conversations on one key, the slowest answer took 64 seconds; all 12 were right and the TMS never had to refuse a call.
+- About 7 bookings a minute per TMS key, or 4 if the address changes too: a new slot needs 4 calls, a payment link and a slot 6, an address and a slot 7, and the TMS allows 30 a minute. In a burst of 12 test conversations on one key, the slowest answer took 64 seconds; all 12 were right and the TMS never had to refuse a call.
 - "Rescued" means booked, not delivered. The sandbox has no delivery result.
 - The login limit counts tries per caller address. Behind a proxy set `TRUST_PROXY=1` (Render: automatic); without a proxy leave it at 0, or a caller could fake the address.
 - Webhook registration needs a public URL and has not been tested against the real TMS. Polling covers it.

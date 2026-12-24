@@ -34,7 +34,7 @@ const HINGLISH = words(['hai', 'hain', 'hoon', 'hu', 'nahi', 'nahin', 'nhi', 'ka
   'kya', 'kyun', 'kyu', 'aur', 'abhi', 'bhej', 'bhejo', 'bhejna', 'tum', 'aap', 'jao', 'aao', 'aana', 'galat', 'wapas', 'pehle', 'baad', 'paas', 'toh', 'yeh', 'ye',
   'woh', 'koi', 'maine', 'batao', 'bekaar', 'bekar', 'pagal', 'lunga', 'dunga', 'raat', 'gaya', 'tha', 'thi', 'wala', 'kaun', 'kab', 'kahan', 'kitna', 'bilkul',
   'band', 'mat', 'accha', 'acha', 'yaar', 'ji', 'liye', 'se', 'kiya', 'baje', 'din', 'sakta', 'sakte', 'sakti', 'raha', 'rahe', 'rahi', 'hum', 'naya', 'pata',
-  'karunga', 'karungi', 'karenge', 'karein', 'dungi', 'denge', 'lungi', 'lenge', 'dobara', 'badalna', 'badal', 'kijiye', 'dijiye', 'bhejiye'], 'gu');
+  'galti', 'h', 'karunga', 'karungi', 'karenge', 'karein', 'dungi', 'denge', 'lungi', 'lenge', 'dobara', 'badalna', 'badal', 'kijiye', 'dijiye', 'bhejiye'], 'gu');
 const TANGLISH = words(['naalai', 'nalaikku', 'naalaiku', 'naalaikku', 'maalai', 'kaalai', 'vendam', 'venam', 'venum', 'vaanga', 'illa', 'illai', 'irukku', 'seri', 'aama', 'aamaa',
   'anuppunga', 'pannunga', 'panna', 'pannala', 'innaiku', 'enna', 'epo', 'eppo', 'mudiyathu', 'mudiyadhu', 'konjam', 'ungal', 'enaku', 'enakku', 'saayangalam', 'mathiyam', 'marunaal', 'unga', 'veetu', 'veedu'], 'gu');
 const ENGLISH = words(['the', 'is', 'are', 'please', 'want', 'i', 'my', 'deliver', 'tomorrow', 'today', 'evening', 'morning', 'afternoon', 'it', 'was', 'can', 'this', 'that', 'you',

@@ -6,8 +6,8 @@ import { clock } from '../clock.ts';
 import { config } from '../config.ts';
 import { addEvent, all, get, loadNdr, phoneHash, run, tx } from '../db.ts';
 import { log } from '../log.ts';
-import { checkDate, openDays } from '../nlu/when.ts';
-import type { Slot } from '../tms/client.ts';
+import { checkDate, isoDay, openDays } from '../nlu/when.ts';
+import { liveBooking, type Slot } from '../tms/client.ts';
 import { ask, end, hangUp, speak, spokenDay, spokenSlot, spokenWhen, voiceFor, type Line, type Voice } from './script.ts';
 import { dialable, fetchCall, PhoneError, placeCall } from './twilio.ts';
 
@@ -74,7 +74,7 @@ export async function startCall(convId: string, kind: 'auto' | 'desk'): Promise<
   if (!to) throw new DeskError('This customer has no Indian mobile number.');
   // Never ring someone who has opted out elsewhere, or whose parcel is already booked.
   const s = await clientFor(first.tenant).getShipment(first.awb, kind === 'desk' ? 'customer' : 'background');
-  if (s.opted_out || s.next_attempt || /RTO/.test(s.status)) { await settledElsewhere(convId, s); throw new DeskError('No call needed: the TMS already has a booking, a return or an opt-out for this parcel.'); }
+  if (s.opted_out || liveBooking(s, isoDay(clock.now())) || /RTO/.test(s.status)) { await settledElsewhere(convId, s); throw new DeskError('No call needed: the TMS already has a booking, a return or an opt-out for this parcel.'); }
   const id = randomBytes(18).toString('base64url');
   await withLock(`c:${convId}`, async () => {
     const c = loadConv(convId)!;

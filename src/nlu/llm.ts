@@ -9,7 +9,7 @@ import type { Lang } from './text.ts';
 import { isoDay, weekday } from './when.ts';
 
 const FLAGS = ['stop', 'abuse', 'promise', 'rto', 'not_ordered', 'want', 'keep', 'prepaid', 'no_prepaid', 'cash', 'no_cash', 'human', 'who', 'which', 'amount', 'status', 'complaint',
-  'later', 'wrong_person', 'received', 'paid', 'address_ok', 'address_bad', 'thanks', 'offtopic', 'missed', 'damaged'] as const;
+  'later', 'where', 'why', 'grievance', 'wrong_person', 'received', 'paid', 'address_ok', 'address_bad', 'thanks', 'offtopic', 'missed', 'damaged'] as const;
 const Out = z.object({
   flags: z.array(z.enum(FLAGS)), answer: z.enum(['yes', 'no', 'none']), days_from_today: z.number().int().nullable(),
   slot: z.enum(['morning', 'afternoon', 'evening', 'none']), any_time: z.boolean(), language: z.enum(['en', 'hi', 'hinglish', 'ta', 'other']),
@@ -34,7 +34,7 @@ rto: does not want the parcel, wants it cancelled or returned. not_ordered: says
 want: wants the parcel delivered. keep: says do not cancel or return it.
 prepaid: wants to pay online. no_prepaid: refuses to pay online. cash: will pay cash. no_cash: had no cash.
 human: wants to talk to a person now. who: asks who this is, or whether it is a scam. which: asks which order. amount: asks what they owe. status: asks when or where the parcel is.
-complaint: says the courier never came or called. later: will answer later. wrong_person: wrong number, or not the customer.
+complaint: says the courier never came or called. grievance: says the courier was rude, threatened them, or asked for extra money. where: asks where the parcel is now. why: asks why we need their address. later: will answer later. wrong_person: wrong number, or not the customer.
 received: already has the parcel. paid: already paid. address_ok: the address on file is right. address_bad: the address is wrong or should change.
 missed: explains why they missed the courier or the call (was out, phone off). That is not a refusal. damaged: the parcel was open, broken or the wrong item.
 thanks. offtopic: nothing to do with the delivery.

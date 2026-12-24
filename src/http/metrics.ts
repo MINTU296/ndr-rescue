@@ -9,8 +9,10 @@ const where = (s: Scope): [string, unknown[]] => {
   if (s.brand) { w.push('c.brand = ?'); p.push(s.brand); }
   return [w.join(' AND '), p];
 };
-const COUNTS = `COUNT(*) AS contacted, COALESCE(SUM(c.last_customer_at IS NOT NULL),0) AS replied, COALESCE(SUM(c.status = 'resolved' OR c.outcome IN ('reattempt','rto')),0) AS resolved,
-  COALESCE(SUM(c.outcome = 'reattempt'),0) AS rescued, COALESCE(SUM(c.outcome = 'failed_again'),0) AS failed_again, COALESCE(SUM(c.outcome = 'rto'),0) AS rto, COALESCE(SUM(c.status = 'opted_out'),0) AS opted_out, COALESCE(SUM(c.status IN ('needs_ops','human')),0) AS with_desk`;
+/** Parcels, not chats: one that failed twice has two chats, but it is one order to rescue. */
+const parcels = (when: string, name: string) => `COUNT(DISTINCT CASE WHEN ${when} THEN c.awb END) AS ${name}`;
+const COUNTS = ['COUNT(DISTINCT c.awb) AS contacted', parcels('c.last_customer_at IS NOT NULL', 'replied'), parcels("c.status = 'resolved' OR c.outcome IN ('reattempt','rto')", 'resolved'),
+  parcels("c.outcome = 'reattempt'", 'rescued'), parcels("c.outcome = 'failed_again'", 'failed_again'), parcels("c.outcome = 'rto'", 'rto'), parcels("c.status = 'opted_out'", 'opted_out'), parcels("c.status IN ('needs_ops','human')", 'with_desk')].join(', ');
 /** Of a sorted list. */
 export const median = (x: number[]) => (x.length ? (x[Math.floor((x.length - 1) / 2)]! + x[Math.floor(x.length / 2)]!) / 2 : null);
 export const CONTACT_TARGET_MIN = 30;
@@ -18,11 +20,11 @@ export const CONTACT_TARGET_MIN = 30;
 /** "Rescued" = a new delivery is booked in the TMS, not yet delivered. */
 export function metrics(scope: Scope = {}, tenant = '') {
   const [W, p] = where(scope);
-  const r = get(`SELECT ${COUNTS}, SUM(c.cost_inr) AS llm_inr, SUM(c.llm_calls) AS llm_calls FROM conversations c WHERE ${W}`, ...p)!;
+  const r = get(`SELECT ${COUNTS}, COUNT(*) AS chats, SUM(c.cost_inr) AS llm_inr, SUM(c.llm_calls) AS llm_calls FROM conversations c WHERE ${W}`, ...p)!;
   const mins = all(`SELECT (c.resolved_at - c.contacted_at) / 60000.0 AS m FROM conversations c WHERE ${W} AND c.resolved_at IS NOT NULL AND c.outcome IN ('reattempt','rto') ORDER BY m`, ...p).map((x) => x.m as number);
   const calls = get(`SELECT COUNT(*) AS made, COALESCE(SUM(k.answered_at IS NOT NULL),0) AS answered, COALESCE(SUM(k.result IN ('booked','waiting') AND c.outcome = 'reattempt'),0) AS booked, COALESCE(SUM(k.result IN ('returned','waiting') AND c.outcome = 'rto'),0) AS returned, COALESCE(SUM(k.cost_inr),0) AS cost_inr
     FROM calls k JOIN conversations c ON c.id = k.conv WHERE ${W} AND COALESCE(k.result,'') != 'failed'`, ...p)!;
-  const cost = (r.llm_inr ?? 0) + r.contacted * config.channelCostInr + calls.cost_inr;
+  const cost = (r.llm_inr ?? 0) + r.chats * config.channelCostInr + calls.cost_inr;
   return {
     contacted: r.contacted, replied: r.replied, resolved: r.resolved, rescued: r.rescued, failed_again: r.failed_again, rto: r.rto, opted_out: r.opted_out, with_desk: r.with_desk,
     rescued_pct: r.contacted ? (100 * r.rescued) / r.contacted : null, median_minutes: median(mins),
@@ -40,11 +42,12 @@ export function report(scope: Scope, tenant: string) {
   // Still not contacted and already past the target: late, whatever happens next. Leaving them out would flatter the number.
   const late = get(`SELECT COUNT(*) AS n FROM shipments s WHERE s.tenant = ? AND s.outreach = 'pending' AND unixepoch(s.attempted_at) * 1000 < ?${scope.since ? ' AND unixepoch(s.attempted_at) * 1000 >= ?' : ''}${scope.brand ? ' AND s.brand = ?' : ''}`,
     tenant, Date.now() - CONTACT_TARGET_MIN * 60_000, ...(scope.since ? [scope.since] : []), ...(scope.brand ? [scope.brand] : []))!.n as number;
+  const whole = all(`SELECT (c.resolved_at - unixepoch(s.attempted_at) * 1000) / 60000.0 AS m ${J} WHERE ${W} AND c.resolved_at IS NOT NULL AND c.outcome IN ('reattempt','rto') AND m >= 0 ORDER BY m`, ...p).map((x) => x.m as number);
   const by = (col: 'reason' | 'brand' | 'lang') => all(`SELECT c.${col} AS name, ${COUNTS} FROM conversations c WHERE ${W} GROUP BY 1 ORDER BY contacted DESC, name`, ...p);
   const m = metrics(scope, tenant);
   return {
     ...m,
-    contact_median_minutes: median(speed), contacted_in_time_pct: speed.length + late ? (100 * speed.filter((x) => x <= CONTACT_TARGET_MIN).length) / (speed.length + late) : null, late_not_contacted: late,
+    contact_median_minutes: median(speed), since_failure_median_minutes: median(whole), contacted_in_time_pct: speed.length + late ? (100 * speed.filter((x) => x <= CONTACT_TARGET_MIN).length) / (speed.length + late) : null, late_not_contacted: late,
     freight_inr: m.rescued * config.rtoCostInr, rto_cost_inr: config.rtoCostInr,
     order_value_inr: get(`SELECT COALESCE(SUM(json_extract(s.ndr, '$.cod_amount')),0) AS v ${J} WHERE ${W} AND c.outcome = 'reattempt'`, ...p)!.v,
     by: { reason: by('reason'), brand: by('brand'), lang: by('lang') },

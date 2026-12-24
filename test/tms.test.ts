@@ -60,10 +60,14 @@ test('evening -> morning -> does not replay the first booking', async () => {
   const r = await book({});
   await w.send(r.id, 'can you make it morning instead'); await w.send(r.id, 'yes');
   assert.deepEqual(r.sh.next_attempt, { date: '2026-12-23', slot: 'morning' });
-  // A second change goes to a person instead of a third booking.
-  await w.send(r.id, 'evening is better');
-  assert.equal(w.engine.loadConv(r.id)!.status, 'needs_ops');
-  assert.equal(r.bookings(), 2);
+  // Back to the evening: the same slot as the first booking, but a new decision. The TMS must not answer it with the old result.
+  await w.send(r.id, 'evening is better'); await w.send(r.id, 'yes');
+  assert.deepEqual(r.sh.next_attempt, { date: '2026-12-23', slot: 'evening' });
+  assert.equal(r.bookings(), 3);
+  for (const s of ['morning', 'evening']) { await w.send(r.id, `make it ${s}`); await w.send(r.id, 'yes'); }
+  assert.equal(r.bookings(), 5);
+  await w.send(r.id, 'morning please'); // after four changes a person takes over
+  assert.equal(w.engine.loadConv(r.id)!.status, 'needs_ops'); assert.equal(r.bookings(), 5);
 });
 
 test('never overwrites a booking the desk made meanwhile', async () => {
@@ -92,16 +96,8 @@ test('a repeated start does not greet the customer twice', async () => {
   assert.equal(b.messages.length, 1);
 });
 
-test('429 is waited out, pagination reads every page, a hung request times out and is retried', async () => {
+test('429 is waited out', async () => {
   const { TmsClient } = await import('../src/tms/client.ts');
-  for (let i = 0; i < 120; i++) w.tms.addNdr({});
-  const c = new TmsClient('paging', w.tms.url);
-  const seen = new Set<string>(); let pages = 0;
-  w.tms.faults.error5xx = 0.2;
-  for await (const p of c.iterateNdr()) { pages++; for (const n of p.data) seen.add(n.awb); }
-  w.tms.faults.error5xx = 0;
-  const total = (await c.listNdr(1)).total;
-  assert.equal(seen.size, total); assert.equal(pages, Math.ceil(total / 50));
   w.tms.faults.rateLimit = 2;
   const l = new TmsClient('limited', w.tms.url);
   await l.listNdr(1); await l.listNdr(1);

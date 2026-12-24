@@ -13,6 +13,7 @@ if (existsSync('eval/blind3.jsonl')) sets.push(['third blind set (written withou
 if (existsSync('eval/blind4.jsonl')) sets.push(['fourth blind set (written without seeing the code)', read('eval/blind4.jsonl')]);
 if (existsSync('eval/blind5.jsonl')) sets.push(['fifth blind set (written by an outside reviewer)', read('eval/blind5.jsonl')]);
 if (existsSync('eval/blind6.jsonl')) sets.push(['sixth blind set (written without seeing the code)', read('eval/blind6.jsonl')]);
+if (existsSync('eval/judges.jsonl')) sets.push(['judge set (written by outside judges, without seeing the code)', read('eval/judges.jsonl')]);
 if (existsSync('eval/probes.jsonl')) sets.push(['probes (written to break the agent)', read('eval/probes.jsonl')]);
 if (existsSync(`${PACK}/sample_conversations.jsonl`)) sets.unshift(['client pack', read(`${PACK}/sample_conversations.jsonl`)]);
 else console.log(`No pack at ${PACK} (see README), scoring only our own set.`);

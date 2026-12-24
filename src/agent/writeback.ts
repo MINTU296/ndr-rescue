@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto';
 import { clock } from '../clock.ts';
 import { addEvent, all, get, loadNdr, loadTenantKey, run, tx } from '../db.ts';
 import { log } from '../log.ts';
-import { checkDate } from '../nlu/when.ts';
-import { TmsClient, TmsError, type Shipment } from '../tms/client.ts';
+import { checkDate, isoDay } from '../nlu/when.ts';
+import { liveBooking, TmsClient, TmsError, type Shipment } from '../tms/client.ts';
 import type { Priority } from '../tms/limiter.ts';
 
 export type Action = 'reattempt' | 'address' | 'payment-mode' | 'rto' | 'opt-out';
@@ -163,10 +163,10 @@ async function send(w: any, priority: Priority = 'write'): Promise<WriteResult> 
   const body = JSON.parse(w.body);
   try {
     const tms = clientFor(tenant);
-    if (action === 'reattempt' || action === 'rto') {
+    if (action !== 'opt-out') {
       const s = await tms.getShipment(awb, priority);
       if (s.opted_out) return finish(w, 'rejected', { kind: 'opted_out' }, 'OPTED_OUT');
-      const cur = s.next_attempt;
+      const cur = liveBooking(s, isoDay(clock.now()));
       if ((action === 'reattempt' && cur?.date === body.date && cur?.slot === body.slot && s.status === 'REATTEMPT_SCHEDULED') || (action === 'rto' && /RTO/.test(s.status))) {
         addEvent(tenant, awb, conv, 'tms_write_done', { action, ...summary(action, body), note: 'already in the TMS, not sent again' });
         return finish(w, 'done', { kind: 'done', shipment: s });
@@ -175,7 +175,7 @@ async function send(w: any, priority: Priority = 'write'): Promise<WriteResult> 
       const ours = all(`SELECT body FROM writes WHERE tenant=?1 AND awb=?2 AND action='reattempt' AND status IN ('done','replaced')
         AND id >= COALESCE((SELECT MAX(id) FROM writes WHERE tenant=?1 AND awb=?2 AND action='reattempt' AND status='done'), 0)`, tenant, awb).map((x) => JSON.parse(x.body));
       if (w.over) ours.push(JSON.parse(w.over));
-      const bookedElsewhere = cur && !ours.some((o) => o.date === cur.date && o.slot === cur.slot);
+      const bookedElsewhere = (action === 'reattempt' || action === 'rto') && cur && !ours.some((o) => o.date === cur.date && o.slot === cur.slot);
       if (bookedElsewhere || /RTO|RETURN|DELIVERED|CANCEL/.test(s.status)) {
         addEvent(tenant, awb, conv, 'tms_write_skipped', { action, tms_status: s.status, next_attempt: cur });
         return finish(w, 'rejected', { kind: 'conflict', shipment: s }, 'CONFLICT');

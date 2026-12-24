@@ -16,6 +16,8 @@ export type Shipment = {
   next_attempt: { date: string; slot: Slot } | null; opted_out: boolean;
   timeline?: { at: string; event: string; detail: string }[];
 };
+/** The booking that still counts. When an attempt fails again, the parcel goes back to NDR with the old slot still on it. */
+export const liveBooking = (s: Shipment, today: string) => (s.status === 'NDR' && s.next_attempt && s.next_attempt.date <= today ? null : s.next_attempt);
 export type Page = { data: Ndr[]; page: number; total: number; next_page: number | null };
 
 /** `retryable` means we do not know whether the call took effect; anything else is a definite answer. */
@@ -105,16 +107,6 @@ export class TmsClient {
     return this.request<Page>('GET', `/v1/ndr?status=${status}&page=${page}&per_page=${perPage}`, { priority: 'background' });
   }
 
-  /** Walks every page from `from` until next_page is null. */
-  async *iterateNdr(from = 1): AsyncGenerator<Page> {
-    let page: number | null = from;
-    while (page !== null) {
-      const p: Page = await this.listNdr(page);
-      yield p;
-      page = p.next_page;
-    }
-  }
-
   async getNdr(awb: string): Promise<Ndr | null> {
     try {
       const p = await this.request<Page>('GET', `/v1/ndr?awb=${encodeURIComponent(awb)}`);
@@ -144,9 +136,5 @@ export class TmsClient {
 
   registerWebhook(url: string) {
     return this.request<unknown>('POST', '/v1/webhooks', { body: { url }, priority: 'background' });
-  }
-
-  createSandboxNdr(reason_code: string, language: string, customer_name: string) {
-    return this.request<Ndr>('POST', '/v1/sandbox/ndr', { body: { reason_code, language, customer_name } });
   }
 }

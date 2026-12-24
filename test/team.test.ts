@@ -89,3 +89,51 @@ test('a long list says how many there are and can show the rest', async () => {
 test('the median of an even count lies between the two middle values', async () => {
   const { median } = await import('../src/http/metrics.ts'); assert.deepEqual([median([]), median([4]), median([1, 9]), median([1, 2, 9]), median([1, 2, 4, 90])], [null, 4, 5, 2, 3]);
 });
+
+test('booking for a customer does not take the chat away from the person who has it', async () => {
+  const x = await live(), a = await signIn('Fatima'); await x.say('I want to talk to a person'); await a.post(x.at + '/takeover');
+  assert.equal((await a.post(x.at + '/action', { action: 'reattempt', date: '2026-12-23', slot: 'evening' })).body.result, 'done');
+  assert.equal(x.conv().status, 'human'); assert.equal(x.conv().desk, 'Fatima'); assert.equal(x.conv().outcome, 'reattempt'); assert.equal(x.sh.next_attempt.slot, 'evening');
+  const last = (await a.get(x.at)).messages.at(-1); assert.equal(last.role, 'ops'); assert.equal(last.who, 'Fatima');
+  const n = (await a.get(x.at)).messages.length; w.t.now += 30 * 86400_000; await x.say('will he call before coming?'); assert.equal((await a.get(x.at)).messages.length, n + 1, 'the agent stays quiet');
+  assert.equal((await a.get('/metrics')).ping.id, x.id);
+  await a.post(x.at + '/message', { text: 'Yes, he will call you.' }); await a.post(x.at + '/release'); assert.equal(x.conv().status, 'resolved');
+});
+
+test('nobody phones a customer that a colleague is talking to', async () => {
+  const x = await live(), a = await signIn('Fatima'), b = await signIn('Rahul'); await a.post(x.at + '/takeover');
+  const r = await b.post(x.at + '/call'); assert.equal(r.status, 409); assert.match(r.body.error, /Fatima has this chat/);
+});
+
+test('my chats, and search by the end of a phone number', async () => {
+  const mine = await live({ brand: 'Mine Co', phone: '9812345678' }), theirs = await live({ brand: 'Mine Co', phone: '9812399999' }), a = await signIn('Asha'), b = await signIn('Bala');
+  await a.post(mine.at + '/takeover'); await b.post(theirs.at + '/takeover');
+  const ids = async (q: string) => (await a.get('/conversations?brand=Mine%20Co&' + q)).rows.map((r: any) => r.id);
+  assert.deepEqual(await ids('mine=1'), [mine.id]); assert.deepEqual(await ids('q=45678'), [mine.id]); assert.deepEqual(await ids('q=99999'), [theirs.id]); assert.deepEqual(await ids('q=9812345678'), [mine.id]);
+  feed({ brand: 'Mine Co', phone: '9700011122' }); assert.equal((await a.get('/waiting?brand=Mine%20Co&q=11122')).total, 1);
+});
+
+test('the agent does not offer what the brand has switched off', async () => {
+  const { saveBrand } = await import('../src/brands.ts'); saveBrand('Strict Co', { tone: 'formal', languages: ['en', 'hi', 'hinglish', 'ta'], actions: ['reattempt', 'address'] });
+  for (const language of ['en', 'hi', 'hinglish', 'ta']) for (const reason_code of ['COD_NOT_READY', 'CUSTOMER_REFUSED']) {
+    const x = await live({ brand: 'Strict Co', language, reason_code }), chips = (await import('../src/agent/chips.ts')).chips;
+    const said = db.all('SELECT text FROM messages WHERE conv = ?', x.id).map((m) => m.text).join('\n'); assert.doesNotMatch(said, /payment link|return|online|पेमेंट लिंक|ऑनलाइन|वापस|लौटा|பேமெண்ட் லிங்க்|ஆன்லைனில்|திருப்பி/i, said);
+    assert.doesNotMatch(chips(x.conv(), NOW).join(), /online|return|ऑनलाइन|वापस|ஆன்லைன்|திருப்பி/i);
+    await x.say('give me a discount'); assert.doesNotMatch(db.all('SELECT text FROM messages WHERE conv = ? ORDER BY id DESC LIMIT 1', x.id)[0]!.text, /or a return|return it/i);
+  }
+  const x = await live({ brand: 'Strict Co', reason_code: 'COD_NOT_READY' }); await x.say('i had no cash', 'tomorrow evening', 'yes'); assert.equal(x.sh.next_attempt?.slot, 'evening'); assert.equal(x.sh.payment_mode, 'COD');
+});
+
+test('one parcel with two chats counts once', async () => {
+  const x = await live({ brand: 'Twice Co' }), a = await signIn(); await x.say('tomorrow evening', 'yes');
+  db.upsertShipment(T, { ...x.n, ndr_id: x.n.ndr_id + '-2', attempt_no: 2 }); x.sh.status = 'NDR'; x.sh.next_attempt = { date: '2026-12-21', slot: 'evening' };
+  const again = (await w.orch.contact(T, x.n.awb))!; await w.engine.handleCustomer(again.id, 'thursday morning'); await w.engine.handleCustomer(again.id, 'yes');
+  const r = await a.get('/report?brand=Twice%20Co'); assert.equal(r.contacted, 1); assert.equal(r.replied, 1); assert.equal(r.rescued, 1); assert.equal(r.by.brand[0].contacted, 1);
+});
+
+test('the history of a parcel shows what the TMS recorded, chat or not', async () => {
+  const a = await signIn(), n = feed(); const h = await a.get(`/shipments/${n.awb}/history`);
+  assert.equal(h.tms[0].event, 'DELIVERY_FAILED'); assert.equal(h.ours[0].type, 'ndr_received');
+  const x = await live(); await x.say('tomorrow evening', 'yes'); const both = await a.get(`/shipments/${x.n.awb}/history?chat=${x.id}`);
+  assert.equal(both.tms.at(-1).event, 'REATTEMPT_SCHEDULED'); assert.ok(both.ours.length > 3); assert.equal((await a.get('/shipments/NOPE/history')).error, 'Not found');
+});

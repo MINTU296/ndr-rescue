@@ -7,7 +7,8 @@ import { istNow } from './nlu/when.ts';
 import { TmsClient, type Ndr } from './tms/client.ts';
 import { callNext, sweepCalls } from './voice/calls.ts';
 
-export const pilot = { tenant: '', lastSync: 0, lastError: '', lastPage: 1, total: 0 };
+/** `unread`: how many of the oldest pages a full read still has to go through. It starts above 0, because nothing has been read yet. */
+export const pilot = { tenant: '', lastSync: 0, lastError: '', lastPage: 1, total: 0, unread: Infinity };
 const inPilot = (brand: string) => config.pilotBrands.length === 0 || config.pilotBrands.includes(brand);
 export const isQuiet = (now: number) => {
   const h = istNow(now).getUTCHours(), { quietStart: s, quietEnd: e } = config;
@@ -29,18 +30,22 @@ export function initPilot() {
  * New NDRs are appended at the end, so the quick poll reads the last pages. The full sweep reads every page.
  * Both go backwards: a parcel that gets booked leaves the list and everything behind it moves one place forward.
  * Read forwards, a parcel could slip onto a page we had already read. Read backwards, we meet it again.
+ * If the TMS fails in the middle of a full read, the next poll goes on from that page instead of waiting for the next sweep.
  */
 export async function sync(full: boolean) {
   if (!pilot.tenant) return;
   const tms = clientFor(pilot.tenant);
   let fresh = 0;
+  if (full) pilot.unread = Infinity;
   try {
-    const first = await tms.listNdr(full ? 1 : pilot.lastPage), last = Math.max(1, Math.ceil(first.total / 50));
+    const first = await tms.listNdr(pilot.unread === Infinity ? 1 : pilot.lastPage), last = Math.max(1, Math.ceil(first.total / 50));
+    pilot.unread = Math.min(pilot.unread, last);
     for (let n = last; n >= 1; n--) {
       const p = n === last && n === first.page ? first : await tms.listNdr(n), before = fresh;
       for (const x of p.data) if (inPilot(x.brand) && upsertShipment(pilot.tenant, x)) fresh++;
       pilot.total = p.total;
-      if (!full && n < last && fresh === before) break; // nothing new here, so nothing new further back
+      if (n === pilot.unread) pilot.unread--;
+      else if (n < last && fresh === before) { if (!pilot.unread) break; n = pilot.unread + 1; } // nothing new here, so on to what is still unread
     }
     pilot.lastPage = last;
     pilot.lastSync = Date.now(); pilot.lastError = '';

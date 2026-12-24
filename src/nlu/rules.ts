@@ -6,7 +6,7 @@ import { NO_LANDMARK } from './address.ts';
 export type Flag =
   | 'stop' | 'abuse' | 'promise' | 'rto' | 'want' | 'keep' | 'prepaid' | 'no_prepaid' | 'cash' | 'no_cash' | 'human'
   | 'who' | 'which' | 'amount' | 'status' | 'complaint' | 'later' | 'wrong_person' | 'received' | 'paid' | 'address_ok'
-  | 'stop_maybe' | 'dont_know' | 'address_bad' | 'thanks' | 'greeting' | 'not_ordered' | 'pin_same' | 'no_landmark' | 'offtopic'
+  | 'where' | 'why' | 'grievance' | 'busy' | 'stop_maybe' | 'dont_know' | 'address_bad' | 'thanks' | 'greeting' | 'not_ordered' | 'pin_same' | 'no_landmark' | 'offtopic'
   /** Says why they missed the courier ("was not at home"). Not a refusal. */ | 'missed'
   /** The parcel arrived open, broken or wrong. Only a person can sort that out. */ | 'damaged';
 
@@ -15,6 +15,8 @@ export type Nlu = {
   date: string | null; slot: Slot | null; far: boolean; flexible: boolean;
   /** Something was said that we did not understand (a leftover number, "wait"), so a "yes" in the same message is not safe. */
   unsure?: boolean;
+  /** A day the customer says does not suit them ("I have a function tomorrow"). */
+  avoid?: string | null;
   /** How many words of the message nobody could place. With half an answer ("in the evening, naalanniku"), the other half may be among them. */
   unknown?: number;
   lang: Lang | null; askLang: Lang | null; source: 'rules' | 'llm';
@@ -24,15 +26,16 @@ const rx = (s: string) => new RegExp(s, 'iu');
 
 // STOP. "bus stop", "don't stop the delivery", "shut the gate" and "stop the order" are not opt-outs.
 /** A message is a plain STOP when nothing is left of it but a stop word and small talk: "ok stop", "just stop bro", "ye sab band karo". */
-const STOP_WORD = words(['stop', 'stopp', 'stpo', 'satop', 'sotp', 'stoop', 'stop pannunga', 'stop pannu', 'stop pannidunga', 'unsubscribe', 'opt out', 'optout', 'opt me out', 'band karo', 'band kar do', 'band kar', 'band kijiye', 'band karein', 'band kar dijiye', 'bandh karo', 'roko', 'rok do',
+const STOP_WORD = words(['stop', 'stopp', 'stpo', 'satop', 'sotp', 'stoop', 'stop pannunga', 'stop pannu', 'stop pannidunga', 'unsubscribe', 'unsub', 'st0p', 'opt out', 'optout', 'opt me out', 'band karo', 'band kar do', 'band kar', 'band kijiye', 'band karein', 'band kar dijiye', 'bandh karo', 'roko', 'rok do',
   'स्टॉप', 'बंद करो', 'बंद करें', 'बंद कीजिए', 'बंद कर दो', 'बंद कर दीजिए', 'रोको', 'रोकें', 'रोक दो', 'niruthu', 'niruthunga'], 'gu');
 const STOP_WORD_TA = /(?<![\p{L}\p{M}])(?:ஸ்டாப்|நிறுத்து(?:ங்கள்|ங்க)?|நிறுத்தவும்|நிறுத்திடுங்க|நிறுத்துங்களேன்)(?![\p{L}\p{M}])/gu;
-const SMALL_TALK = words(['please', 'pls', 'plz', 'plss', 'kindly', 'ok', 'okay', 'okk', 'k', 'just', 'now', 'right now', 'immediately', 'it', 'all', 'this', 'these', 'all this', 'everything', 'i said', 'said', 'told you', 'told you to', 'i told you', 'enough', 'no', 'nahi', 'hey', 'hi', 'hello',
+const SMALL_TALK = words(['please', 'pls', 'plz', 'plss', 'kindly', 'ok', 'okay', 'okk', 'k', 'just', 'now', 'right now', 'immediately', 'it', 'all', 'this', 'these', 'all this', 'everything', 'i said', 'said', 'told you', 'told you to', 'i told you', 'enough', 'nonsense', 'no', 'nahi', 'hey', 'hi', 'hello',
   'bro', 'bhai', 'bhaiya', 'yaar', 'yar', 'sir', 'madam', 'mam', 'ji', 'haan', 'yes', 'oh', 'so', 'then', 'again', 'at once', 'thanks', 'thank you', 'karo', 'kar do', 'karna', 'kar', 'do', 'ab', 'abhi', 'bas', 'ye', 'yeh', 'sab', 'yeh sab', 'isko', 'ise', 'turant',
   'अब', 'अभी', 'बस', 'ये', 'यह', 'सब', 'इसे', 'जी', 'भाई', 'प्लीज', 'प्लीज़', 'कृपया', 'करो', 'कर दो', 'करें', 'तुरंत', 'हां', 'नहीं', 'ठीक है'], 'gu');
 const SMALL_TALK_TA = /(?<![\p{L}\p{M}])(?:பண்ணுங்க(?:ள்)?|பண்ணு|செய்யுங்கள்|இதை|இத|எல்லாம்|எல்லாத்தையும்|ப்ளீஸ்|பிளீஸ்|தயவு\s*செய்து|சரி|ஓகே|உடனே|இப்போ(?:வே)?|போதும்)(?![\p{L}\p{M}])/gu;
 const BUS_STOP = /(?<![\p{L}\p{M}\p{N}])(?:bus|bas|बस|பஸ்|பேருந்து)\s*-?\s*(?:stop|स्टॉप|ஸ்டாப்)(?![\p{L}\p{M}])/u;
 const isPlainStop = (full: string) => {
+  if (/^[^\p{L}\p{N}]*🛑[^\p{L}\p{N}]*$/u.test(full)) return true;
   if (BUS_STOP.test(full)) return false; // "बस" is both "bus" and "enough"
   const t = full.replace(/(?<![\p{L}\p{N}])s[\s.\-]+t[\s.\-]+o[\s.\-]+p(?![\p{L}\p{N}])/u, 'stop');
   if (t.search(STOP_WORD) < 0 && t.search(STOP_WORD_TA) < 0) return false;
@@ -41,8 +44,11 @@ const isPlainStop = (full: string) => {
 const MSG = '(?:messag\\w*|msgs?|msgin?g|msging|sandesh|texts?|texting|sms|whats\\s?app\\w*|contact\\w*|मैसेज|मेसेज|संदेश|व्हाट्सएप|व्हाट्सऐप|एसएमएस)';
 const TA_MSG = '(?:மெ(?:சே|ஸே|செ|ஸெ)ஜ|மேசேஜ|செய்தி|எஸ்எம்எஸ்)';
 const STOP_MSG = [
+  rx(`(?:\\bband|बंद|\\brok|रोक)\\s+(?:kar\\w*|kr\\w*|kijiye|do|कर\\S*|कीजिए|दो|दीजिए)(?:\\s+(?:do|dijiye|de|दो|दीजिए))?\\s+(?:(?:ab|ye|yeh|ye sab|sab|saare|apne|aap|aise|itne|faltu|मुझे|mujhe|अब|ये|यह|सब|सारे|अपने|ऐसे|इतने|फालतू)\\s+){0,4}${MSG}`),
+  rx(`^\\W*(?:(?:aur|ab|और|अब)\\s+)+(?:koi\\s+|कोई\\s+)?${MSG}\\s+(?:nahi|nahin|nhi|mat|नहीं|मत)(?:\\s+(?:please|pls|plz|bhai|yaar|ji|प्लीज))?\\W*$`),
+  rx('\\b(?:lose|forget|erase)\\s+(?:my|this)\\s+(?:number|no|contact|phone)\\b'),
   rx('\\b(?:msg|message|sms|text)\\w*\\b.{0,24}\\bni(?:ru|r)(?:th|t|tt)+u\\w*|\\bni(?:ru|r)(?:th|t|tt)+u\\w*.{0,16}\\b(?:msg|message|sms|text)\\w*\\b'), // "msg anupardha niruthunga"
-  rx(`(?<!bus |don't |dont |not |non |non-)\\bstop\\b.{0,20}(?:${MSG}|sending|bhejna|spam|calls\\b|bothering|disturbing|harassing|bugging|pestering|annoying|irritating)`), rx('(?<!don\'t |dont |not )\\bstop calling\\b(?!\\s*(?:at|in|before|after|when|during|between)\\b)'),
+  rx(`(?<!bus |don't |dont |not |non |non-)\\bstop\\b.{0,20}(?:${MSG}|communicat\\w*|correspondence|sending|bhejna|spam|calls\\b|bothering|disturbing|harassing|bugging|pestering|annoying|irritating)`), rx('(?<!don\'t |dont |not )\\bstop calling\\b(?!\\s*(?:at|in|before|after|when|during|between)\\b)'),
   rx(`\\b(?:na|mat|nahi)\\s+(?:koi\\s+)?${MSG}\\s+(?:kar\\w*|kr\\w*|bhej\\w*)\\b`),
   rx(`^\\W*(?:please |pls )?no\\s+(?:more\\s+|further\\s+)?${MSG}(?:\\s+(?:please|pls|plz|to me|again))?\\W*$`),
   rx(`^(?!.*\\b(?:want|deliver\\w*|chahiye|bhej\\w*|send|bring)\\b).*\\bcancel\\w*\\s+(?:(?:all|these|the|this|your|ur|my)\\s+){0,2}${MSG}`), rx(`\\b(?:nahi|nahin|nhi|na|mat)\\s+(?:bhejo|bhejna|karo|karna|chahiye)\\s+(?:koi\\s+)?${MSG}`), rx(`\\bbas\\s+karo?\\b.{0,12}${MSG}`),
@@ -74,6 +80,8 @@ const STOP_MSG = [
 const CALL_INSTEAD = rx("(?<!don'?t |dont |not |never |or |nor |and |mat )\\b(?:(?:just|only|please|pls|instead)\\s+)?call me\\b|\\b(?:sirf|bas)\\s+(?:call|phone)\\s+kar|(?:\\bmat\\b|\\bna\\b|\\bnahi\\b|मत|नहीं)[^,.]{0,12}[,.]?\\s*(?<!\\b(?:na|mat|nahi|aur|ya|और|न)\\s+)(?:call|phone|fone|कॉल|फोन)\\s+(?:kar\\w*|kr\\w*|kijiye|करो|करना|कीजिए|कर\\s)|(?:வேண்டாம்|வேணாம்|அனுப்பாத\\S*)[,.\\s]+(?:கால்|போன்)\\s+(?:பண்ணுங்க|பண்ணு|செய்)");
 /** Might mean "no more messages". Too costly to guess either way, so the agent asks. */
 const STOP_MAYBE = [
+  rx('^\\W*(?:please\\s+|pls\\s+)?no more(?:\\s+(?:of\\s+)?(?:these|this|it|that))?(?:\\s+(?:please|pls|plz|thanks|thank you|ok|bro))*\\W*$'),
+  rx('(?:எதுவும்|எதுவுமே|ஒண்ணும்|ஒன்னும்|ஒன்றும்)\\s*(?:அனுப்ப\\s*(?:வேண்டா|வேணா)\\S*|அனுப்பாத\\S*|அனுப்பாதீ\\S*)|\\b(?:edhuvum|ethuvum|onnum)\\s+(?:anup\\w*|vendam|venam)'),
   rx(`\\b(?:roz roz|roz|daily|every ?day|baar baar|bar bar|itne|kitne|too many|so many)\\b.{0,12}${MSG}|(?:रोज|बार बार|इतने|कितने).{0,12}${MSG}`),
   rx("\\bleave me alone\\b|(?:don'?t|do not|stop)\\s+(?:\\w+\\s+)?(?:disturb|bother|harass|trouble|spam|annoy)\\w*|\\b(?:block|report)(?:ing)?\\s+(?:you|u|me|this|your number)\\b|(?:don'?t|\\bdnt|do not|never)\\s+send\\s+(?:me\\s+)?(?:anything|any\\s?more)\\b(?!\\s+(?:today|tomorrow|before|until|till|now|on|to))|\\b(?:kuch|kuchh)\\s+(?:bhi\\s+)?(?:mat|na)\\s+bhej\\w*|^\\s*(?:end|quit)\\s*[.!]*\\s*$|\\bspam(?:ming|mers?)?\\b"),
   rx("(?:don'?t|do not|never)\\s+(?:ever\\s+)?call\\b(?!.{0,16}(?:before|until|till))|\\b(?:call|phone|disturb)\\s+(?:mat|na)\\s+(?:kar\\w*|kijiye)\\b|\\bblock kar"),
@@ -91,9 +99,25 @@ const PROMISE = [
     'reduce the price', 'reduce price', 'lower price', 'kam karo', 'kam kar do', 'daam kam', 'paise kam', 'price kam', 'rate kam', 'paise wapas', 'paisa wapas', 'paise vapas', 'chhoot', 'chhut', 'chhoot do', 'some offer', 'any offer', 'offer do', 'koi offer',
     'डिस्काउंट', 'छूट', 'रिफंड', 'पैसे वापस', 'पैसा वापस', 'कम करो', 'कम कर दो', 'दाम कम', 'मुफ्त', 'फ्री में', 'கூப்பன்', 'कैशबैक',
     'தள்ளுபடி', 'டிஸ்கவுண்ட்', 'ரீஃபண்ட்', 'பணத்தை திரும்ப', 'பணம் திரும்ப', 'இலவச', 'விலையை குறை', 'விலை குறை', 'thallupadi', 'vilai kammi'], 'gu'),
+  /(?:पैस[ाे]|पेमेंट|paise?|paisa|payment|money)\s+(?:(?:kab|कब|tak|तक|mera|mere|मेरे|मेरा)\s+)*(?:wapas|wapis|vapas|vapis|वापस|वापिस|refund|return)(?:\s+(?:mil\p{L}*|kar\p{L}*|do|chahiye|मिल[\p{L}\p{M}]*|कर[\p{L}\p{M}]*|दो|चाहिए))?/gu,
+  /(?<![\p{L}\p{M}])(?:(?:கொஞ்சம்|விலைய?|ரேட்ட?|பணத்த|காச)\S*\s+)+(?:கம்மி|குறை)[\p{L}\p{M}]*|குறைச்சு?\s*(?:குடு|கொடு|தா)[\p{L}\p{M}]*|\b(?:konjam|vilai|rate|price)\s+(?:kammi|kuraing\w*|korai\w*|kurai\w*|korach\w*|kurach\w*)\w*/gu,
+  /\b(?:delivery|shipping|it|ise|isko)\s+(?:(?:for|ko)\s+)?(?:free|muft)\b(?!\s+(?:on|at|from|time|after|hu|hoon|hun))|\b(?:thoda|kuch|kuchh)\s+(?:paise?\s+)?kam\s+(?:kar\w*|kr\w*|do|lo|lena|me|mein)\b|\b(?:half|less|lower|cheaper)\s+(?:price|rate|amount|money)\b|(?:थोड़ा|थोडा|कुछ)\s+(?:पैसे\s+)?कम\s+(?:कर|दो|लो|में)[\p{L}\p{M}]*/gu,
   /\d+\s*(?:%|percent|rs|rupees|rupaye|₹)\s*(?:off|discount|kam|less|chhoot)/giu, /\b\d+\s*% ?/giu,
 ];
+/** "I never said I don't want it", "நான் வேண்டாம்னு சொல்லவே இல்ல": the courier wrote it, the customer denies it. */
+const NEVER_SAID = [
+  rx("(?:never|didn'?t|did not|dint|dont|don'?t|not)\\s+(?:even\\s+|ever\\s+)?(?:said|say|saying|told|tell|told him|asked?|request\\w*)\\b[^.!?]{0,34}\\b(?:don'?t want|do not want|not want|no|cancel\\w*|return\\w*|refus\\w*|reject\\w*|deny|denied|take it back|send it back)\\b(?:\\s+(?:it|this|the (?:order|parcel)))?"),
+  rx('(?:maine|mene|mai ne|main ne|humne|hum ne|kisi ne|मैंने|हमने|किसी ने)[^,.!?।]{0,20}(?:nahi|nahin|nhi|नहीं)\\s+(?:bola|kaha|boli|kahi|बोला|कहा)(?:\\s+(?:tha|था))?[^,.!?।]{0,12}(?:nahi|nahin|nhi|mana|cancel|wapas|return|नहीं|मना|कैंसिल|वापस)\\S*(?:\\s+(?:chahiye|lena|karo|karna|चाहिए|लेना|करो|करना))?'),
+  rx('(?:nahi|nahin|nhi|नहीं)\\s+(?:chahiye|lena|चाहिए|लेना)\\s+(?:aisa\\s+|ऐसा\\s+)?(?:to\\s+|तो\\s+)?(?:maine\\s+|मैंने\\s+)?(?:kabhi\\s+|कभी\\s+)?(?:nahi|nahin|nhi|नहीं)\\s+(?:bola|kaha|बोला|कहा)(?:\\s+(?:tha|था))?'),
+  rx('(?:வேண்டா|வேணா|ரிஜெக்ட்|ரத்து|கேன்சல்|மறுக்|மறுத்|ரிட்டர்ன்)\\S*(?:\\s*(?:னு|ன்னு|என்று|என))?\\s*(?:நான்\\s*)?(?:சொல்ல|பண்ண|செய்ய|போட)(?:வே\\s*இல்ல\\S*|வில்லை|லை|ல)(?![\\p{L}\\p{M}])|மறுக்க(?:வே\\s*இல்ல\\S*|வில்லை|லை|ல)(?![\\p{L}\\p{M}])'),
+  rx('\\b(?:vendam|venam|venaam|reject|cancel|return)\\s*(?:nu|nnu|endru)?\\s*(?:naan\\s+)?(?:solla|panna|seiya)(?:ve\\s*ill\\w*|l[ae]|vill?ai)\\b'),
+];
+/** "I have a function tomorrow", "kal shaadi hai": a day that does not suit them, not the day they want. */
+const BUSY = rx("\\b(?:function|wedding|marriage|sha+di|exam|interview|busy|travel+ing|out of (?:station|town|city)|not (?:at |be |be at )?(?:home|available)|won'?t be (?:at )?(?:home|there|available))\\b|शादी|फंक्शन|व्यस्त|बिजी|கல்யாண|ஃபங்ஷன்|பங்ஷன்|விசேஷ|பிஸி|வெளியூர்|(?:ghar|घर)\\s+(?:pe|par|पर|पे)\\s+(?:nahi|nahin|nhi|नहीं)\\s+(?:hu|hun|hoon|rahu\\w*|rahenge|रहूं\\S*|रहेंगे|हूं)");
+const BUSY_DAY = rx('(?<![\\p{L}\\p{M}])(?:(?:on )?that day|us din|उस दिन|அன்னைக்கு|அன்று|tomorrow|tmrw|tmr|tmw|kal|कल|naalai\\w*|nalaik\\w*|today|aaj|आज|parso|parson|परसों|day after tomorrow)(?![\\p{L}\\p{M}])|நாளை\\S*|நாளைக்கு|இன்னைக்கு|இன்று');
+const PAST = rx('\\b(?:was|were|had|tha|thi|the|yesterday)\\b|(?<![\\p{L}\\p{M}])(?:था|थी|थे)(?![\\p{L}\\p{M}])|இருந்த');
 const NOT_RTO = [
+  ...NEVER_SAID,
   // "not to the old address" and "I had sent it back that day" are about something else than what happens to the parcel now.
   rx('(?:old|purane|pichhle|पुराने|पिछले|பழைய)\\s*(?:address|pata|pate|पत[ाे]|முகவரி|அட்ரஸ்)\\S*\\s*(?:pe|par|pr|per|पर|पे)?\\s*(?:mat|na|nahi|मत|न|नहीं|வேண்டாம்|வேணாம்)\\s*(?:bhej\\w*|la\\w*|भेज\\S*|ला\\S*)?'),
   rx('(?:wapas|vapas|wapis|return|वापस|रिटर्न)\\s*(?:bhej|kar|kr|भेज|कर)\\w*\\S*\\s*(?:di|de|दि|दे)\\S*\\s+(?:tha|thi|the|था|थी|थे)(?![\\p{L}\\p{M}])'),
@@ -151,18 +175,22 @@ const F: Record<string, RegExp[]> = {
     rx('\\b(?:online|upi|gpay|link)\\b.{0,20}\\b(?:theriyathu|theriyadhu|teriyathu|vendam|venam|mudiyathu|mudiyadhu|pudikala|nahi aata|nahi aati)\\b'), rx("(?:don'?t|do not|won'?t|will not|cannot|can'?t|not)\\s+(?:want\\s+to\\s+|like\\s+to\\s+|wish\\s+to\\s+|be able to\\s+)?(?:pay|use|do|trust|have)\\s.{0,12}(?:online|upi|link|gpay|card|prepaid)"), rx('\\b(?:online|upi|prepaid|link|gpay)\\b.{0,16}\\b(?:nahi|nahin|nhi|mat|not)\\b(?!\\s*tha)'), rx('(?:ऑनलाइन|यूपीआई|लिंक|गूगल\\s*पे|फोन\\s*पे|पेटीएम).{0,16}(?:नहीं|मत)'), rx(`(?:ஆன்லைன|லிங்க|${TA_APP})\\S*.{0,20}(?:வேண்டாம்|வேணாம்|முடியாது|மாட்டேன்|இல்லை|இல்ல)`)],
   no_cash: [rx('\\b(?:cash|paise|paisa)\\s+(?:ready|available|ghar pe|paas)\\s+(?:nahi|nahin|nhi|not)\\b|(?:नकद|कैश|पैसे|पैसा)\\s*(?:तैयार|रेडी|पास)\\s*नहीं'), rx('\\b(?:kaasu|cash|panam)\\s+(?:illa|illai|ila)\\b'), rx("(?:didn'?t|did not|don'?t|do not|no|not)\\s+(?:have\\s+)?(?:enough\\s+|any\\s+|the\\s+)?(?:cash|change|money)"), rx('(?:cash|paise|paisa)\\s*(?:nahi|nahin|nhi)'), rx('(?:नकद|कैश|पैसे|पैसा)\\s*नहीं'), rx('(?:பணம்|கேஷ்|காசு)\\s*(?:இல்லை|இல்ல)'), rx('(?:panam|cash|kaasu)\\s*(?:illa|illai)')],
   cash: [rx('\\b(?:cash|panam|kaasu)\\s*(?:ah|a|la)?\\s*(?:tharen|tharren|taren|kudukuren|kudukkaren|ready)\\b'), rx("\\bcash\\b.{0,14}(?:ready|de dunga|dunga|dungi|dedunga|hai\\b|rakh|available|only|at door|on delivery|ke saath)"), rx('(?:pay|keep|have|give|arrange).{0,14}\\bcash\\b'), rx('\\bcod\\b'), rx('(?:नकद|कैश)\\s*(?:(?:ही|में|से)\\s*)*(?:दे|दूंगा|दूंगी|तैयार|है|रख)'), rx('(?:பணம்|கேஷ்)\\s*(?:தருகிறேன்|தரேன்|தயார்|கொடுக்கிறேன்|ரெடி|இருக்கு)|பணமாக')],
-  human: [rx('(?<!delivery |courier )\\b(?:human|real person|live agent|agent|executive|customer care|customer support|manager|supervisor|your team|someone from)\\b'), rx('\\b(?:talk|speak)\\s+(?:to|with)\\b'), rx('(?<!\\b(?:can|will|to|should|guard|he|she|they)\\s)\\bcall me\\b(?!.{0,16}(?:before|when|once|on reaching))'), rx('(?<!pehle )\\b(?:mujhe call|call karo|call kijiye|phone karo|baat karni|baat karao|baat karwao|baat karna)\\b(?!.{0,12}pehle)'), rx('(?<!पहले )(?:मुझे कॉल|कॉल करो|कॉल कीजिए|फोन करो|बात कर(?:नी|ाओ|वाओ|ना))|मैनेजर|कस्टमर केयर'), rx('(?:அழையுங்கள்|கால் பண்ணுங்க|போன் பண்ணுங்க|பேச வேண்டும்|பேசணும்|மேனேஜர்)')],
+  human: [rx('(?<!delivery |courier )\\b(?:human|real person|live agent|agent|executive|customer care|customer support|manager|supervisor|your team|someone from)\\b'), rx('\\b(?:talk|speak)\\s+(?:to|with)\\b'), rx('(?<!\\b(?:can|will|to|should|guard|he|she|they)\\s)\\bcall me\\b(?!.{0,16}(?:before|when|once|on reaching))'), rx('(?<!pehle )\\b(?:mujhe call|call karo|call kijiye|phone karo|baat karni|baat karao|baat karwao|baat karna)\\b(?!.{0,12}pehle)'), rx('(?<!पहले )(?:मुझे कॉल|कॉल करो|कॉल कीजिए|फोन करो|बात कर(?:नी|ाओ|वाओ|ना|वाइए|ाइए|वा दीजिए|ा दीजिए))|मैनेजर|अधिकारी|कस्टमर केयर'), rx('(?:அழையுங்கள்|கால் பண்ணுங்க|போன் பண்ணுங்க|பேச வேண்டும்|பேசணும்|மேனேஜர்)')],
   who: [rx("\\bwho (?:is this|are you|r u|is it)\\b|\\bare you (?:a )?(?:real|bot|robot|genuine|human)\\b|\\bis this (?:a )?(?:scam|fraud|fake|genuine|real|spam|bot)\\b|\\bscam\\b|\\bfraud\\b"), rx('\\bkaun (?:ho|hai|hain|bol|baat)\\b|\\baap kaun\\b|\\btum kaun\\b'), rx('(?:आप|तुम)\\s*कौन|कौन\\s*(?:हो|हैं|बोल)|फ्रॉड|धोखा'), rx('(?:நீங்கள்|நீங்க|நீ)\\s*யார்|யார்\\s*(?:நீங்கள்|நீங்க|பேசுவது|இது)|மோசடி')],
-  which: [rx('\\b(?:which|what)\\b.{0,8}\\b(?:order|product|item|parcel|package|delivery|courier)\\b|\\bwhat (?:is|did i|have i)\\b.{0,12}(?:in it|order|about)'), rx('\\b(?:kaun\\s?sa|konsa|kaunsa|kya)\\s*(?:order|parcel|saman|samaan|product|item|courier)\\b|\\bkis cheez\\b|\\bisme kya\\b'), rx('(?:कौन\\s?सा|क्या)\\s*(?:ऑर्डर|पार्सल|सामान)|इसमें क्या'), rx('(?:எந்த|என்ன)\\s*(?:ஆர்டர்|பார்சல்|பொருள்)|இதில் என்ன')],
+  which: [rx('(?:\\b(?:bhai|bhaiya|behen|bahan|didi|papa|mummy|beta|beti|husband|wife|pati|patni|brother|sister|son|daughter|father|mother|someone|kisi)\\b|भाई|बहन|पापा|मम्मी|बेटे|बेटी|पति|पत्नी|किसी)\\s*(?:ne|has|have|may have|might have|must have|ने)?\\s*(?:order|mangwa|manga|ऑर्डर|मंगवा|मंगा)'), rx('\\b(?:which|what)\\b.{0,8}\\b(?:order|product|item|parcel|package|delivery|courier)\\b|\\bwhat (?:is|did i|have i)\\b.{0,12}(?:in it|order|about)'), rx('\\b(?:kaun\\s?sa|konsa|kaunsa|kya)\\s*(?:order|parcel|saman|samaan|product|item|courier)\\b|\\bkis cheez\\b|\\bisme kya\\b'), rx('(?:कौन\\s?सा|क्या)\\s*(?:ऑर्डर|पार्सल|सामान)|इसमें क्या'), rx('(?:எந்த|என்ன)\\s*(?:ஆர்டர்|பார்சல்|பொருள்)|இதில் என்ன')],
   amount: [rx('\\bhow much\\b|\\bwhat.{0,8}(?:amount|price|total)\\b|\\bamount\\s*\\?'), rx('\\bkitn[aei]\\b(?!\\s*(?:baar|din|time|bar))'), rx('कितन[ाेी](?!\\s*(?:बार|दिन))'), rx('எவ்வளவு|எத்தனை ரூபாய்')],
   status: [rx("\\bwhen (?:will|is|are|can|would)\\b|\\bwhere (?:is|'s)\\b|\\btrack\\w*\\b|\\bstatus\\b"), rx('\\bkab\\b|\\bkaha+n?\\b\\s*(?:hai|h\\b|tak|pahu)'), rx('(?<![\\p{L}\\p{M}])कब(?![\\p{L}\\p{M}])|कहां\\s*(?:है|तक|पहु)'), rx('எப்போது(?!\\s*வேண்டு)|எப்போ(?!து)|எங்கே|எங்க இருக்கு')],
-  complaint: [rx("\\b(?:no ?one|nobody|no body|never|not)\\s+(?:even\\s+)?(?:came|come|called|call|visited|showed|attempted)\\b"), rx("\\b(?:didn'?t|did not)\\s+(?:even\\s+)?(?:come|call|ring|visit|attempt|deliver)\\b"), rx('\\bfake (?:attempt|remark|update|status)\\b|\\blying\\b|\\bjhoot\\w*\\b|\\bi was (?:at )?home\\b|\\bwas (?:at )?home (?:all|whole)\\b'), rx('\\bkoi (?:bhi )?(?:nahi|nahin|nhi) aaya\\b|\\baaya hi nahi\\b|\\bcall (?:hi )?(?:nahi|nahin|nhi)\\s*(?:aaya|kiya|ki)\\b|\\bghar (?:pe|par) hi th'), rx('\\b(?:message|msg|call|otp|sms|phone)\\s+(?:hi\\s+|to\\s+|toh\\s+)?(?:nahi|nahin|nhi)\\s+(?:mila|mili|aaya|aayi|aya)\\b|(?:मैसेज|संदेश|कॉल|फोन|ओटीपी)\\s*(?:ही |तो )?नहीं\\s*(?:मिला|मिली|आया|आई)'), rx('कोई (?:भी )?नहीं आया|आया ही नहीं|कॉल (?:ही )?नहीं|झूठ|घर पर ही था'), rx('யாரும் (?:வரவில்லை|வரல|வரலை)|வரவே இல்லை|பொய்|yaarum varala')],
+  where: [rx("\\bwhere(?:'s| is| are)?\\b(?!\\s+(?:do|can|should|will)\\s+(?:i|you|u)\\b).{0,24}\\b(?:parcel|order|package|delivery|courier|boy|guy|it|item)\\b|\\btrack\\w*\\b"), rx('\\b(?:parcel|order|courier|delivery|saman|samaan)\\b[^,.!?]{0,16}\\bkaha+n?\\b|\\bkaha+n?\\b[^,.!?]{0,10}\\b(?:parcel|order|courier|pahu\\w*)\\b'), rx('(?:पार्सल|ऑर्डर|कूरियर|डिलीवरी|सामान)[^,.!?।]{0,16}कहां|कहां[^,.!?।]{0,10}(?:पार्सल|ऑर्डर|कूरियर|पहुं)'), rx('(?:பார்சல்|ஆர்டர்|கூரியர்|டெலிவரி|பொருள்)\\S*[^,.!?]{0,16}(?:எங்கே|எங்க)|(?:எங்கே|எங்க)[^,.!?]{0,8}(?:பார்சல்|ஆர்டர்|கூரியர்)')],
+  why: [rx("\\bwhy\\b[^,.!?]{0,20}\\b(?:need|want|ask\\w*|require\\w*)\\b[^,.!?]{0,20}\\b(?:address|pin ?code|landmark|location|details?)\\b|\\b(?:address|pin ?code|landmark|location)\\b[^,.!?]{0,16}\\b(?:kyu|kyun|kyo|kyon|kis ?liye|edhuku|ethukku|yen)\\b|(?:पता|पिनकोड|लैंडमार्क)[^,.!?।]{0,16}(?:क्यों|क्यूं|किसलिए)|(?:முகவரி|அட்ரஸ்|பின்கோடு)\\S*[^,.!?]{0,16}(?:எதுக்கு|ஏன்|எதற்கு)")],
+  /** Money asked at the door, rudeness, threats: a person has to look at this. */
+  grievance: [rx("\\bmisbehav\\w*|\\b(?:boy|guy|man|courier|driver|he|agent|person)\\b[^.!?]{0,24}\\b(?:was|is|very|so|too)\\s+(?:\\w+\\s+)?(?:rude|drunk|abusive|aggressive)\\b|\\b(?:abused|threatened|shouted at|yelled at|harassed|insulted)\\b|\\b(?:ask\\w*|demand\\w*|took|take|taking|want\\w*|charg\\w*)\\b[^.!?]{0,24}\\b(?:extra|bribe|tip)\\b"), rx('\\b(?:bad ?tam[ie]+z\\w*|gaali|gaaliyan|galiyan|gali (?:di|de|dete|bak\\w*)|dhamki)\\b|\\b(?:extra|zyada|jyada|upar se)\\s+(?:paise?|paisa|rupaye|rupees|cash|\\d+)\\b[^.!?]{0,14}\\b(?:ma?an?g\\w*|liy[ae]|le)\\b'), rx('बदतमी[जज़]?[\\p{L}\\p{M}]*|गाली|धमकी|(?:एक्स्ट्रा|ज्यादा|ज़्यादा|ऊपर से)\\s+(?:पैसे|पैसा|रुपये)[^.!?।]{0,14}(?:मांग|लिए|ले)'), rx('மரியாதை\\s*(?:இல்லா|குறைவா)\\S*|திட்டின\\S*|மிரட்டின\\S*|(?:எக்ஸ்ட்ரா|கூடுதல்|அதிக)\\S*\\s+(?:பணம்|காசு|ரூபாய்)[^.!?]{0,14}(?:கேட்|வாங்கி)')],
+  complaint: [rx("\\b(?:no ?one|nobody|no body|never|not)\\s+(?:even\\s+)?(?:came|come|called|call|visited|showed|attempted)\\b"), rx("\\b(?:didn'?t|did not)\\s+(?:even\\s+)?(?:come|call|ring|visit|attempt|deliver)\\b"), rx('\\bfake (?:attempt|remark|update|status)\\b|\\blying\\b|\\bjhoot\\w*\\b|\\bi was (?:at )?home\\b|\\bwas (?:at )?home (?:all|whole)\\b'), rx('\\bkoi (?:bhi )?(?:nahi|nahin|nhi) aaya\\b|\\baaya hi nahi\\b|\\bcall (?:hi )?(?:nahi|nahin|nhi)\\s*(?:aaya|kiya|ki)\\b|\\bghar (?:pe|par) hi th'), rx('\\b(?:message|msg|call|otp|sms|phone)\\s+(?:hi\\s+|to\\s+|toh\\s+)?(?:nahi|nahin|nhi)\\s+(?:mila|mili|aaya|aayi|aya)\\b|(?:मैसेज|संदेश|कॉल|फोन|ओटीपी)\\s*(?:ही |तो )?नहीं\\s*(?:मिला|मिली|आया|आई)'), rx('कोई (?:भी )?नहीं आया|आया ही नहीं|कॉल (?:ही )?नहीं|झूठ|घर पर ही था'), rx('யாரும் (?:வரவில்லை|வரல|வரலை)|(?:வரவே|வந்தே|வந்ததே)\\s*இல்ல[ைீ]?\\S*|(?:பையன்|பாய்|கூரியர்|டெலிவரி|ஆள்)\\S*[^,.!?]{0,14}வர(?:வில்லை|லை|ல)(?![\\p{L}\\p{M}])|பொய்|yaarum varala|\\bvarave ill\\w*')],
   later: [DONT_KNOW, rx("\\b(?:tell|inform|update|reply|confirm|let) (?:you|u)? ?(?:know )?later\\b|\\blet (?:you|u) know\\b|\\bwill (?:tell|inform|check|confirm)\\b|\\bnot sure\\b|\\blet me (?:check|ask|think)\\b|\\b(?:wait|busy (?:now|right now))\\b|^\\W*later\\W*$|\\bmaybe later\\b|\\bnot now\\b"), rx('\\bbaad\\s?(?:me|mein)\\b|\\b(?:batata|batati|bataunga|bataungi|bata dunga|puch ke|puchh? kar|pooch ke|soch ke|sochke|ruko|abhi busy)\\b'), rx('बाद में|बताता|बताती|बताऊं|पूछ कर|पूछकर|सोच|रुको|अभी व्यस्त'), rx('பிறகு சொல்|அப்புறம்|பின்னர்|யோசி|கேட்டு சொல்|பொறு|apram|apuram|solren')],
   wrong_person: [rx('\\bwrong (?:number|person|no\\b)|\\bnot the right person\\b|\\b(?:number|phone) (?:is )?(?:not|wrong)|\\bi don\'?t know (?:him|her|them|this person|any)\\b|\\bno (?:one|person) (?:by|of|with) (?:this|that) name\\b|\\bi am not (?:the |mr|mrs|ms)'), rx('\\bgalat (?:number|aadmi)\\b|\\bwrong no\\b|\\bnumber galat\\b|\\bis naam ka koi\\b'), rx('गलत (?:नंबर|आदमी)|रॉन्ग नंबर|इस नाम का कोई'), rx('ராங்\\s*நம்பர்|தவறான (?:எண்|நம்பர்)|தப்பான நம்பர்|wrong number')],
   received: [rx('\\balready\\s+(?:received|got|delivered|have it|collected)\\b|\\b(?:received|got|collected)\\s+(?:it|the (?:order|parcel|package|item))\\b(?:\\s+already)?|\\b(?:was|has been|is) delivered\\b'), rx('\\bmil (?:gaya|gya|chuka|gayi)\\b|\\bdeliver ho (?:gaya|chuka)\\b'), rx('मिल (?:गया|चुका|गई)|डिलीवर हो (?:गया|चुका)'), rx('கிடைத்துவிட்டது|கிடைச்சிடுச்ச|கிடைச்சிருச்ச|கிடைச்சுடுச்ச|கிடைத்தது|வந்துவிட்டது|வந்துடுச்ச|வந்துருச்ச|வந்துட்டது|kidachiduchu|vandhuduchu')],
   paid: [rx('\\b(?:de|kar|bhar)\\s+(?:chuk[aei]|chuke)\\s+(?:h|hu|hun|hoon|hai|hain)\\b.{0,20}\\b(?:upi|online|gpay|phonepe|paytm|card|payment|paise|paisa)\\b|\\b(?:paise|paisa|payment|upi se|online)\\b.{0,40}\\b(?:de|kar|bhar)\\s+chuk[aei]\\b|(?:पैसे|पेमेंट|भुगतान|ऑनलाइन).{0,30}(?:दे|कर)\\s+चुक[ाेी]'), rx("\\balready paid\\b|\\bpaid already\\b|\\bi (?:have |had |'ve )?paid\\b|\\bpayment (?:is )?(?:already )?(?:done|completed|made)\\b"), rx('\\b(?:payment|pay|paise)\\s*(?:pehle hi\\s*)?(?:kar (?:diya|chuka|chuki|di)|ho (?:gaya|gya|chuka)|de diy[ea])\\b'), rx('(?:भुगतान|पेमेंट|पैसे)\\s*(?:पहले ही\\s*)?(?:कर (?:दिया|चुका)|हो (?:गया|चुका)|दे दिए)'), rx('(?:ஏற்கனவே|முன்பே).{0,12}(?:பணம்|செலுத்)|பணம் (?:கட்டிட்டேன்|செலுத்திவிட்டேன்)')],
-  address_ok: [rx('\\b(?:address|pata)\\s*(?:to|toh|is|bilkul)?\\s*(?:already\\s*)?(?:correct|right|same|sahi|theek|thik|fine|ok)\\b(?!\\s*(?:nahi|nahin|nhi))'), rx('\\b(?:same|correct|right|sahi|wahi) (?:address|pata)\\b(?!\\s*(?:is|hai|:))|\\bno change in address\\b|\\b(?:nothing|no need) to change\\b|\\bkuch(?:h)? (?:bhi )?(?:change|badal\\w*) (?:nahi|nahin|nhi|mat)\\b'), rx('पता\\s*(?:तो\\s*)?(?:बिल्कुल\\s*)?(?:सही|ठीक|वही)(?!\\s*नहीं)|वही पता'), rx('முகவரி\\s*(?:சரி|அதே|சரியானது|சரியாக)|அதே முகவரி')],
-  address_bad: [rx('\\b(?:i|we|hum|main)\\b(?: have|\'ve| ne| to)? (?:now )?(?:shifted|moved(?! (?:the|my|it)\\b))|\\b(?:ghar|house|makan)\\b.{0,12}\\b(?:badal|shift)|\\bshift (?:ho|kar) (?:gay|gai|ga|li)|(?:घर|मकान).{0,8}बदल|शिफ्ट (?:हो|कर) (?:ग|लि)|(?:வீடு|வீட்ட\\S*)\\s*(?:மாறி|மாத்தி|மாற்றி)|veedu maa?ri'), rx('\\b(?:address|location|pata(?!\\s*(?:nahi|nahin|nhi|hai|chal|karo)))\\b.{0,20}(?:wrong|incorrect|incomplete|change|new|galat|badal|update|different|nahi)'), rx('\\b(?:change|new|update|wrong|different|naya|galat|dusre|doosre)\\b.{0,12}\\b(?:address|location|pata)\\b'), rx('पता.{0,14}(?:गलत|बदल|अधूरा|नया)|(?:नया|गलत|दूसर[ाे]) पत[ाे]'), rx('முகவரி\\S*.{0,14}(?:தவறு|தப்பு|மாற்ற|மாத்த|வேற)|(?:புதிய|வேறு) முகவரி'), rx('(?:house|ghar|makan|flat).{0,10}(?:no|number).{0,14}(?:missing|galat|wrong|chhoot)')],
+  address_ok: [rx('\\b(?:address|pata)\\s*(?:to|toh|is|bilkul)?\\s*(?:already\\s*)?(?:correct|right|same|sahi|theek|thik|fine|ok)\\b(?!\\s*(?:nahi|nahin|nhi))'), rx('\\b(?:same|correct|right|sahi|wahi) (?:address|pata)\\b(?!\\s*(?:is|hai|:))|\\bno change in address\\b|\\b(?:nothing|no need) to change\\b|\\bkuch(?:h)? (?:bhi )?(?:change|badal\\w*) (?:nahi|nahin|nhi|mat)\\b'), rx('पता\\s*(?:तो\\s*)?(?:बिल्कुल\\s*)?(?:सही|ठीक|वही)(?!\\s*नहीं)|वही पता'), rx('(?:முகவரி|அட்ரஸ்|விலாசம்)\\s*(?:சரி|அதே|கரெக்ட்|கரெக்டா|அதேதான்)|(?:அதே|சரியான) (?:முகவரி|அட்ரஸ்)(?! இல்ல)')],
+  address_bad: [rx('\\b(?:address|pata)\\b.{0,12}\\bgalti\\b|\\b(?:mistake|error)\\b.{0,12}\\b(?:address|pin ?code)\\b|पते में.{0,8}गलती'), rx('\\b(?:i|we|hum|main)\\b(?: have|\'ve| ne| to)? (?:now )?(?:shifted|moved(?! (?:the|my|it)\\b))|\\b(?:ghar|house|makan)\\b.{0,12}\\b(?:badal|shift)|\\bshift (?:ho|kar) (?:gay|gai|ga|li)|(?:घर|मकान).{0,8}बदल|शिफ्ट (?:हो|कर) (?:ग|लि)|(?:வீடு|வீட்ட\\S*)\\s*(?:மாறி|மாத்தி|மாற்றி)|veedu maa?ri'), rx('\\b(?:address|location|pata(?!\\s*(?:nahi|nahin|nhi|hai|chal|karo)))\\b.{0,20}(?:wrong|incorrect|incomplete|change|new|galat|badal|update|different|nahi)'), rx('\\b(?:change|new|update|wrong|different|naya|galat|dusre|doosre)\\b.{0,12}\\b(?:address|location|pata)\\b'), rx('पता.{0,14}(?:गलत|बदल|अधूरा|नया)|(?:नया|गलत|दूसर[ाे]) पत[ाे]'), rx('(?:முகவரி|அட்ரஸ்|விலாசம்)\\S*.{0,14}(?:தவறு|தப்பு|தப்பா|மாற்ற|மாத்த|மாறி|வேற)|(?:புதிய|புது|வேறு|வேற) (?:முகவரி|அட்ரஸ்)'), rx('(?:house|ghar|makan|flat).{0,10}(?:no|number).{0,14}(?:missing|galat|wrong|chhoot)')],
   thanks: [rx('\\b(?:thanks?|thank you|thx|tq|dhanyavad|dhanyawad|shukriya|nandri)\\b|धन्यवाद|शुक्रिया|நன்றி')],
   greeting: [rx('^\\W*(?:hi+|hello|hey|hlo|helo|namaste|namaskar|vanakkam|नमस्ते|नमस्कार|हेलो|வணக்கம்|ஹலோ)(?:\\s+(?:sir|madam|ji|there|bhai|जी))?\\W*$')],
   pin_same: [rx('\\b(?:pin|pincode|pin code)\\b.{0,14}\\b(?:same|correct|right|sahi|wahi|theek)\\b|\\bsame (?:pin|pincode)\\b|पिन\\S*.{0,10}(?:सही|वही)|பின்\\S*.{0,10}(?:சரி|அதே)')],
@@ -198,7 +226,8 @@ const ASK_LANG: [RegExp, Lang][] = [
 
 export function understandRules(raw: string, now: number, base: string | null = null): Nlu {
   const flags = new Set<Flag>();
-  const full = norm(raw);
+  let full = norm(raw);
+  full = full.replace(/\bnon[\s-]*stop(?!\p{L})/gu, 'always'); // "your boy is non stop calling me"
   const lang = detectLang(raw);
   const n: Nlu = { flags, yes: false, no: false, date: null, slot: null, far: false, flexible: false, lang, askLang: null, source: 'rules' };
   if (isPlainStop(full) || (STOP_MSG.some((r) => r.test(full)) && !CALL_INSTEAD.test(full))) { flags.add('stop'); return n; }
@@ -207,13 +236,18 @@ export function understandRules(raw: string, now: number, base: string | null = 
   if (THUMBS_UP.test(clean(raw))) { n.yes = true; return n; }
   if (THUMBS_DOWN.test(clean(raw))) { n.no = true; return n; }
   if (ABUSE.test(t)) flags.add('abuse');
-  if (STOP_MAYBE.some((r) => r.test(full))) flags.add('stop_maybe');
+  for (const re of STOP_MAYBE) if (re.test(full)) { flags.add('stop_maybe'); t = t.replace(re, ' '); }
   t = t.replace(/(?:\bchh?oo?t|\bchh?ut|छूट)\s*(?:ga[yi]\w*|gy[aie]\w*|ja\w*|गय\S*|गई\S*|जा\S*)/gu, ' missing ');
   for (const re of PROMISE) { if (t.search(re) >= 0) { flags.add('promise'); t = t.replace(re, ' '); } }
 
   const w = parseWhen(t, now, base);
   n.date = w.date; n.slot = w.slot; n.far = w.far; n.flexible = w.flexible;
   t = w.rest;
+  // Without a time of day or "deliver", a day next to "function" or "busy" is a day to stay away from.
+  const day = full.match(BUSY_DAY);
+  if (day && BUSY.test(full) && !n.slot && !PAST.test(full) && !/deliver|bhej|send|come|aa(?:na|o|jao)\b|भेज|डिलीवर|அனுப்பு|கொண்டு/u.test(full)) {
+    flags.add('busy'); n.avoid = parseWhen(day[0], now, base).date; n.date = null; // "that day": the engine knows which one
+  }
 
   for (const re of NOT_RTO) if (re.test(t)) { flags.add('keep'); t = t.replace(re, ' '); }
   // "nobody was home", "could not pick up": the "no" in it answers nothing.
@@ -225,7 +259,7 @@ export function understandRules(raw: string, now: number, base: string | null = 
   const rtoText = paymentNo ? F.no_prepaid!.reduce((x, r) => x.replace(r, ' '), t) : t;
   if (RTO.some((r) => r.test(NO_TO_CASH.reduce((x, r) => x.replace(r, ' '), rtoText)))) flags.add('rto');
   if (DONT_DELIVER.test(full)) flags.add('rto');
-  for (const [k, res] of Object.entries(F)) if (res.some((r) => r.test(k === 'complaint' || k === 'status' || k === 'human' || k === 'received' ? full : t2))) flags.add(k as Flag);
+  for (const [k, res] of Object.entries(F)) if (res.some((r) => r.test(k === 'who' || k === 'complaint' || k === 'status' || k === 'human' || k === 'received' ? full : t2))) flags.add(k as Flag);
   if (GOT_MESSAGE.test(full)) flags.delete('received');
   if (/(?:\bnot|n't|\bnever|\byet to)\s+(?:\w+\s+)?(?:receiv|got|get|collect|deliver)|(?:nahi|nahin|nhi)\s*(?:mila|mili|aaya)|नहीं\s*(?:मिला|मिली|आया)|கிடைக்கவில்லை|கிடைக்கல/iu.test(full)) flags.delete('received');
   if (flags.has('no_prepaid')) flags.delete('prepaid');
@@ -257,6 +291,8 @@ export function understandRules(raw: string, now: number, base: string | null = 
   return n;
 }
 
+/** What these mean does not depend on the other words. */
+const CLEAR: Flag[] = ['human', 'abuse', 'paid', 'received', 'amount', 'promise', 'offtopic', 'grievance', 'prepaid'];
 /** How sure are the local rules? If false and an LLM is configured, the masked text goes to it. */
 export function rulesAreEnough(raw: string, n: Nlu): boolean {
   const f = n.flags;
@@ -268,5 +304,7 @@ export function rulesAreEnough(raw: string, n: Nlu): boolean {
   if (n.unsure || actions > 1 || (n.yes && n.no) || (f.has('rto') && f.has('want'))) return false;
   if (f.has('abuse') && actions > 0) return false;
   if (Boolean(n.date) !== Boolean(n.slot) && n.unknown && [...f].every((x) => x === 'want' || x === 'greeting' || x === 'thanks')) return false; // half an answer, and words nobody could place
-  return count <= 14;
+  // One phrase we know among five words we do not: "ya i refused. it came too late, already bought from a shop" is no plain yes.
+  const plain = CLEAR.some((x) => f.has(x)) || Boolean(n.date && n.slot);
+  return count <= 14 && (plain || (n.unknown ?? 0) < 5);
 }

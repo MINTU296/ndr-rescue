@@ -93,17 +93,21 @@ const HI_COMMON = words(`साहब साहेब क्रिकेट म�
   मैं मै मुझे मेरा मेरी मेरे मेरेको हम हमें हमारा हमारे हमारी आप आपका आपके आपकी आपको तुम तुम्हारा वो वह ये यह इस उस इसे उसे इसको उसको उनको इनको किसी किसको कोई कुछ सब सभी कौन क्या क्यों कब कहां कहाँ कैसे कितने कितना
   घर ऑफिस ऑफ़िस दफ्तर दफ़्तर गांव गाँव शहर बाहर अंदर यहां यहाँ वहां वहाँ बीच अस्पताल हॉस्पिटल मीटिंग ट्रेन बस गाड़ी दुकान काम स्कूल कॉलेज क्लास बाद पहले बाजार बाज़ार रास्ते सफर सफ़र छुट्टी नींद फोन फ़ोन कॉल मैसेज नंबर नम्बर पता नाम पिनकोड पिन पार्सल ऑर्डर आर्डर सामान डिलीवरी डिलिवरी कूरियर कुरियर पैसा पैसे कैश नकद ऑनलाइन लिंक यूपीआई
   अब अभी आज कल परसों सुबह दोपहर शाम रात दिन समय टाइम वक्त सोमवार मंगलवार बुधवार गुरुवार शुक्रवार शनिवार रविवार हफ्ते महीने और या तो ही भी पर में से को का की के ने है हैं हूं हूँ था थी थे हो होगा रहा रही रहे गया गई गए कर करो करना करके दो दे देना दीजिए ले लेना आना आओ आया आए आएगा जाना जा जाओ बोल बोलो बता बताओ भेज भेजो भेजना रख रखो मत बिल्कुल ठीक सही गलत ग़लत अच्छा बहुत थोड़ा ज्यादा सिर्फ केवल फिर दोबारा वापस कैंसिल रद्द बंद खुद नया नई नये पुराना दूसरा दूसरे दूसरी अलग अगले अपना अपने अपनी एक दो तीन चार पांच बीमार व्यस्त तैयार परेशान लिए साथ पास सामने पीछे ऊपर नीचे तक इसलिए लेकिन मगर क्योंकि अगर वाला वाले वाली कस्टमर ग्राहक`);
-const TA_COMMON = words(`வேணும்னு வேணும்ன்னு சொன்னா சொன்னாங்க சொல்றா சொல்றாங்க வேண்டாம்னு நான் நாங்க நாங்கள் நீங்க நீங்கள் என் எனக்கு எங்க எங்கள் உங்க உங்கள் அவர் அவங்க அவன் அவள் இது அது இந்த அந்த யார் யாரு யாரோ என்ன ஏன் எப்போ எப்ப எப்படி எங்கே வீட்டு வீட்டுல வீட்டில் வீடு வீட்ல ஆபீஸ் ஆபீஸ்ல ஆபிஸ்ல அலுவலகத்தில் வேலை வேலைல வேலையில ஊர்ல ஊரில் வெளியூர்ல வெளியூரில் வெளில வெளியில வெளியே பக்கத்து மருத்துவமனையில் ஹாஸ்பிட்டல்ல மீட்டிங்ல மீட்டிங்கில் பஸ்ல ட்ரெயின்ல கடைல கடையில ஸ்கூல்ல காலேஜ்ல அம்மா அப்பா அண்ணா அண்ணன் அக்கா தம்பி தங்கச்சி மனைவி கணவர் மகன் மகள் வாட்ச்மேன் செக்யூரிட்டி நண்பர் ஒரு இப்போ இப்ப இப்போது அப்போ இன்னைக்கு இன்று நாளைக்கு நாளை நாளன்னைக்கு காலை காலைல மதியம் மாலை மாலைல சாயங்காலம் இரவு நேரம் நாள் பார்சல் ஆர்டர் டெலிவரி கூரியர் பணம் காசு கேஷ் ஆன்லைன் லிங்க் போன் நம்பர் முகவரி அட்ரஸ் பின்கோடு வேணும் வேண்டும் வேண்டாம் வேணாம் இல்ல இல்லை ஆமா ஆமாம் சரி தான் மட்டும் ரொம்ப கொஞ்சம் மறுபடியும் திரும்ப பேசு பேசுங்க சொல்லுங்க வாங்க வரும் வந்து இருக்கேன் இருக்கு இருந்தேன் தவறு தப்பு தப்பான புது புதிய பழைய வேற வேறு அங்க இங்க அதே உடனே தூங்கிட்டு பிசியா பிஸியா பிஸி தயவுசெய்து நன்றி தானே அவசரமா`);
+const TA_COMMON = words(`வீட்டுக்கு வீட்டுக்குள்ள ஆபீஸுக்கு ஊருக்கு குடுத்து குடுத்தா கொடுத்து கொடுத்தா கொடுத்தால் குடுத்துட்டு கொடுத்துட்டு காசு பணத்தை பார்சலை வேணும்னு வேணும்ன்னு சொன்னா சொன்னாங்க சொல்றா சொல்றாங்க வேண்டாம்னு நான் நாங்க நாங்கள் நீங்க நீங்கள் என் எனக்கு எங்க எங்கள் உங்க உங்கள் அவர் அவங்க அவன் அவள் இது அது இந்த அந்த யார் யாரு யாரோ என்ன ஏன் எப்போ எப்ப எப்படி எங்கே வீட்டு வீட்டுல வீட்டில் வீடு வீட்ல ஆபீஸ் ஆபீஸ்ல ஆபிஸ்ல அலுவலகத்தில் வேலை வேலைல வேலையில ஊர்ல ஊரில் வெளியூர்ல வெளியூரில் வெளில வெளியில வெளியே பக்கத்து மருத்துவமனையில் ஹாஸ்பிட்டல்ல மீட்டிங்ல மீட்டிங்கில் பஸ்ல ட்ரெயின்ல கடைல கடையில ஸ்கூல்ல காலேஜ்ல அம்மா அப்பா அண்ணா அண்ணன் அக்கா தம்பி தங்கச்சி மனைவி கணவர் மகன் மகள் வாட்ச்மேன் செக்யூரிட்டி நண்பர் ஒரு இப்போ இப்ப இப்போது அப்போ இன்னைக்கு இன்று நாளைக்கு நாளை நாளன்னைக்கு காலை காலைல மதியம் மாலை மாலைல சாயங்காலம் இரவு நேரம் நாள் பார்சல் ஆர்டர் டெலிவரி கூரியர் பணம் காசு கேஷ் ஆன்லைன் லிங்க் போன் நம்பர் முகவரி அட்ரஸ் பின்கோடு வேணும் வேண்டும் வேண்டாம் வேணாம் இல்ல இல்லை ஆமா ஆமாம் சரி தான் மட்டும் ரொம்ப கொஞ்சம் மறுபடியும் திரும்ப பேசு பேசுங்க சொல்லுங்க வாங்க வரும் வந்து இருக்கேன் இருக்கு இருந்தேன் தவறு தப்பு தப்பான புது புதிய பழைய வேற வேறு அங்க இங்க அதே உடனே தூங்கிட்டு பிசியா பிஸியா பிஸி தயவுசெய்து நன்றி தானே அவசரமா`);
 const isKnown = (w: string) => (/[\u0900-\u097F]/.test(w) ? HI_COMMON.has(w) : /[\u0B80-\u0BFF]/.test(w) ? TA_COMMON.has(w) : known(w));
 
 // ---------- Numbers ----------
-const DIGIT = 'zero|oh|one|two|three|four|five|six|seven|eight|nine|double|triple|shunya|sunya|ek|do|teen|tin|chaar|char|paanch|panch|paach|chhe|chhah|chhai|chah|che|cheh|saat|sat|aath|aat|nau|no|onnu|rendu|moonu|naalu|anju|aaru|ezhu|ettu|ombathu|ombodhu|शून्य|ज़ीरो|जीरो|एक|दो|तीन|चार|पांच|पाँच|छह|छः|छे|छ|सात|आठ|नौ|वन|टू|थ्री|फोर|फाइव|सिक्स|सेवन|एट|नाइन|डबल|பூஜ்யம்|பூஜ்ஜியம்|ஜீரோ|சைபர்|ஒன்று|ஒண்ணு|ஒன்னு|இரண்டு|ரெண்டு|மூன்று|மூணு|நான்கு|நாலு|ஐந்து|அஞ்சு|ஆறு|ஏழு|எட்டு|ஒன்பது|ஒம்பது|டபுள்';
+const DIGIT = 'zero|oh|one|two|three|four|five|six|seven|eight|nine|double|triple|shunya|sunya|ek|do|teen|tin|chaar|char|paanch|panch|paach|chhe|chhah|chhai|chah|che|cheh|saat|sat|aath|aat|nau|no|onbadhu|onbathu|ombadhu|poojyam|poojiyam|pujyam|onnu|rendu|moonu|naalu|anju|aaru|ezhu|ettu|ombathu|ombodhu|शून्य|ज़ीरो|जीरो|एक|दो|तीन|चार|पांच|पाँच|छह|छः|छे|छ|सात|आठ|नौ|वन|टू|थ्री|फोर|फाइव|सिक्स|सेवन|एट|नाइन|डबल|பூஜ்யம்|பூஜ்ஜியம்|ஜீரோ|சைபர்|ஒன்று|ஒண்ணு|ஒன்னு|இரண்டு|ரெண்டு|மூன்று|மூணு|நான்கு|நாலு|ஐந்து|அஞ்சு|ஆறு|ஏழு|எட்டு|ஒன்பது|ஒம்பது|டபுள்';
 /** "ninety eight, seventy six" and "atthanve chhihattar": phone numbers are often said in pairs. The Hindi ones are known by their endings, because everybody spells them differently. */
 const PAIR = '(?:twenty|thirty|fou?rty|fifty|sixty|seventy|eighty|ninety)(?:[\\s-]+(?:one|two|three|four|five|six|seven|eight|nine))?|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|hundred'
   + '|das|gyarah|barah|terah|chaudah|pandrah|solah|satrah|atharah|unnis|bees|bis|tees|tis|chalis|pachas|saath|sattar|assi|nabbe|nabbey|[a-z]{1,7}(?:anve|aanve|anbe|attis|ttis|atis|ntis|intis|aalis|alis|avan|awan|uvan|uwan|rpan|chpan|ppan|aasi|asi|hattar|hatar|sath|ees|eis|bis|aais|ais)'
   + '|दस|ग्यारह|बारह|तेरह|चौदह|पंद्रह|पन्द्रह|सोलह|सत्रह|अठारह|उन्नीस|बीस|तीस|चालीस|पचास|साठ|सत्तर|अस्सी|नब्बे|[\\u0900-\\u097F]{1,6}(?:ानवे|ानबे|त्तीस|तीस|ालीस|लिस|वन|पन|ासी|हत्तर|सठ|ईस|ीस)'
   + '|(?:பத்து|பதின|பன்னி|பதினை|இருபத|முப்பத|நாற்பத|ஐம்பத|அறுபத|எழுபத|எண்பத|தொண்ணூ)[\\u0B80-\\u0BFF]*';
 const SPELLED = re(`${B}(?:${DIGIT}|\\d{1,2})(?:[\\s,.-]+(?:${DIGIT}|\\d{1,2})){3,}${E}`), IN_PAIRS = re(`${B}(?=(?:\\S+[\\s,.-]+){0,5}?(?:${PAIR})${E})(?:${PAIR}|${DIGIT}|\\d{1,4})(?:[\\s,.-]+(?:and\\s+)?(?:${PAIR}|${DIGIT}|\\d{1,4})){2,}${E}`);
+/** "pincode chaar so gyarah zero sola": also hundreds, which are ordinary words elsewhere. */
+const SPELLED_PIN = re(`${B}(pin\\s*code|pin|पिन\\s*कोड|பின்\\s*கோடு)\\s+(?:(?:is|hai|है|no|number)\\s+)*(?:(?:${PAIR}|${DIGIT}|so|sau|sou|sola|सौ|\\d{1,3})[\\s,.-]*){2,}${E}`);
+/** "98two04one1223": digits and number words in one piece. */
+const GLUED = /(?<![\p{L}\d])(?=\d*[a-z])(?:\d|zero|one|two|three|four|five|six|seven|eight|nine){4,}(?![\p{L}\d])/giu;
 const DIGITS = /(?<![\p{L}\d])\+?\(?\d(?:[\s().,/_-]{0,3}\d){3,}/gu;
 /** Digits that say when, not who or where: 23/12/2026, 10-12, 10.30-11.30. */
 const WHEN = /^(?:\d{1,2}[/.-]\d{1,2}(?:[/.-](?:20)?\d\d)?|\d{1,2}(?:[.]\d\d)?\s*-\s*\d{1,2}(?:[.]\d\d)?|\d{4}-\d\d-\d\d)$/;
@@ -124,21 +128,31 @@ const NAMED: RegExp[] = [ // group 1 (and 2) is the name. Everyday words are lef
   re(`${B}(?:owned|run|managed|collected|received|signed|sent|ordered|kept)\\s+by\\s+${W}`),
   re(`${B}(?:main|mai|mein|mei|मैं|मै|हम)\\s+${W}\\s+(?:hun|hu|hoon|hoo|हूं|हूँ|हु|हैं)${E}`),
   re(`${B}${BEFORE}\\s+(?:medical|kirana|general|stores?|shop|clinic|hospital|hotel|bakery|dairy|tailors?|sweets|traders|enterprises|pharmacy|stationery|salon|restaurant|dhaba|मेडिकल|किराना|स्टोर|दुकान|क्लिनिक|हॉस्पिटल|होटल|ஸ்டோர்|கடை\\S*|மெடிக்கல்|ஹோட்டல்)${E}`),
+  re(`${B}(?:[sdwc]/o|son of|wife of|daughter of|care of|receiver|contact person)\\s*[:.-]?\\s*${W}`),
+  re(`${B}${BEFORE}\\s+(?:le lega|le legi|le lenge|lega|legi|ghar (?:par|pe) (?:hai|h|hain|rahega|rahegi|hoga|hogi)|ke na+m (?:se|par|pe|ka)|ka hai|ले लेगा|ले लेगी|ले लेंगे|लेगा|लेगी|घर (?:पर|पे) (?:है|हैं|रहेगा|रहेगी|होगा|होगी)|के नाम|का है|வாங்கிப்\\S*|வாங்குவா\\S*|வீட்டுல இருப்\\S*)`),
+  re(`${B}(?:மனைவி|கணவர்|மகன்|மகள்|மருமகள்|மாமியார்)\\s+${W}`), re(`${B}(?!என்னிட|உங்களிட|அவரிட|அவங்களிட|அவர்களிட|எங்களிட|யாரிட|எங்ககிட்ட|உங்ககிட்ட|என்கிட்ட|அவங்ககிட்ட|யார்கிட்ட)(${L}{2,}(?:ிடம்|கிட்ட))\\s+(?:கொடு|குடு)`),
   re(`${B}(?:give|hand|leave|deliver|call|ask|tell|contact)\\s+(?:it |this |that |the parcel |parcel )?(?:to |with |for )?${W}`),
 ];
 // ---------- Places ----------
+/** Villages have no house numbers: "gaon Rampur post Bishanpur jila Siwan". */
+const RURAL = '(?:gaon|gaav|gaanv|gram|village|vill|post|thana|tehsil|tahsil|taluka?|mandal|dist|distt|district|jill?a|zill?a|ward|moh?all?a|tola|गांव|गाँव|ग्राम|पोस्ट|थाना|जिला|ज़िला|तहसील|मंडल|वार्ड|मोहल्ला|टोला)';
+const TA_RURAL = '(?:மாவட்டம்|கிராமம்|தாலுகா|வட்டம்|ஊர்)';
 const HERE = '(?:rehta|rehti|rehte|rahta|rahti|rahte|shift|hoon|hun|hu|hain|rukh?a|रहता|रहती|रहते|शिफ्ट|हूं|हूँ|हैं|रुका|रुकी)';
 const PLACED: RegExp[] = [
+  re(`${B}${RURAL}\\.?\\s*[:-]?\\s+(?:ka naam\\s+|का नाम\\s+|is\\s+)?(${L}{2,})(?:\\s+(?!${RURAL}${E})(${L}{2,}))?`), re(`${B}${BEFORE}\\s+(?:${RURAL}|${TA_RURAL})${E}`),
+  re(`${B}${BEFORE}\\s+(?:office|branch|station|market|chowk|circle|junction|area|ऑफिस|स्टेशन|मार्केट|चौक|ஸ்டேஷன்|மார்க்கெட்)${E}`),
+  re(`${B}(${L}{3,}க்கு)\\s+(?:மாறி|ஷிப்ட்|வந்துட்|குடி)`),
   re(`${B}(?:stay|stays|live|lives|living|staying|shifted|moved|reside|residing|place|house|home|office|hostel|room|now)\\s+(?:now |currently |here )?(?:in|at|to|near|from)\\s+${W}`),
   re(`${B}(?:from|at|in)\\s+${W}`),
-  re(`${B}${BEFORE}\\s+(?:me|mein|main|mai|में|मे)\\s+${HERE}`), re(`${B}${BEFORE}\\s+(?:shift|move|शिफ्ट)\\s+(?:ho|kar|हो|कर)`),
+  re(`${B}${BEFORE}\\s+(?:me|mein|main|mai|में|मे)\\s+(?:(?:hi|bhi|abhi|ही|भी|अभी)\\s+)?${HERE}`), re(`${B}${BEFORE}\\s+(?:shift|move|शिफ्ट)\\s+(?:ho|kar|हो|कर)`),
   re(`${B}(?:(${L}{2,})\\s+)?(${L}{3,}(?:ல|லே|ல்|la|le))\\s+(?:இருக்க|இருக்கேன்|இருக்கிறேன்|வசிக்|irukk?en|irukk?om)`),
 ];
 const TAG = /^(?:EMAIL|LINK|NUMBER|REDACTED|ADDRESS|NAME|PLACE)$/;
 /** Replaces the words a rule caught, but leaves everyday words where they are. */
 const hide = (t: string, rules: RegExp[], tag: string) => {
-  for (const r of rules) t = t.replace(r, (m: string, a: string | undefined, b: string | undefined) => {
+  for (const r of rules) t = t.replace(r, (m: string, a: string | undefined, second: string | number | undefined) => {
     let out = m;
+    const b = typeof second === 'string' ? second : undefined; // a rule with one group passes the position here
     const drop = (w: string | undefined) => { if (w && !TAG.test(w) && !isKnown(w) && !(/^[a-z]+$/.test(w) && STATE.test(w))) out = out.replace(new RegExp(`${B}${escape(w)}${E}`, 'u'), tag); return Boolean(w && out.includes(tag)); };
     if (a && !isKnown(a)) { drop(a); drop(b); } else if (r.source.includes(')?(')) drop(b); // "my name is wrong" is not a name; for "Sharma ji" the name is the last word
     return out;
@@ -161,11 +175,17 @@ const ownNames = (t: string, names: string[]) => {
   return keys.length ? t.replace(/[\u0900-\u097F]+|[\u0B80-\u0BFF]+/g, (w) => (!isKnown(w) && keys.includes((vowelFirst(w) ? '^' : '') + sound(w)) ? '[NAME]' : w)) : t;
 };
 
+/** "ward no 5, Rampur, tehsil Hajipur": the clauses in between are part of it. */
+const VILLAGE = re(`${B}(?:ward|வார்டு|वार्ड)\\s*(?:no|number|नंबर|नं)?\\.?\\s*\\d+|${B}(?:tehsil|tahsil|taluka?|jill?a|zill?a|dist|distt|district|thana|तहसील|जिला|ज़िला|थाना)\\s+(?!hai${E}|है${E}|me${E}|में${E})${L}{3,}`, 'iu');
 const NEAR = /\b(?:near|opposite|opp|behind|beside|next to|ke pa+s|ke sa+mne|ke (?:pe+|pi+)ch+h?e|se (?:left|right|aage))\b|(?:के (?:पास|सामने|पीछे)|से (?:आगे|बाएं|दाएं))|அருகில்|எதிரில்|பின்னால்/iu;
 const LABEL = /(?:land\s*mark|address|\bpata|nishani|लैंडमार्क|निशानी|पता|லேண்ட்மார்க்|அடையாளம்|முகவரி)\s*$/iu; // "landmark: City Mall"
 
 export function maskForLlm(raw: string, ndr?: Ndr | null): string {
+  const shouting = !/\p{Ll}/u.test(raw);
   let t = clean(raw)
+    .replace(/\s*[[({]\s*at\s*[\])}]\s*/gi, '@').replace(/\s*[[({]\s*dot\s*[\])}]\s*/gi, '.') // "asha(at)gmail(dot)com"
+    .replace(/(?<![\w@])[a-z][a-z0-9.]*_[a-z0-9_.]+/gi, '[LINK]') // an account name
+    .replace(/(?<![\p{L}\d])\d{1,4}[A-Z](?![\p{L}\d])/gu, '[NUMBER]') // "in 3B"
     .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)*/g, '[EMAIL]')
     .replace(/\b\w+(?:\s+(?:dot|underscore)\s+\w+)*\s+(?:at(?: the rate)?|@)\s+(?:gmail|g mail|yahoo|hotmail|outlook|rediff\w*|icloud|ybl|ok\w*bank|paytm)(?:\s+dot\s+\w+)*/gi, '[EMAIL]')
     .replace(/(?:https?:\/\/|www\.)\S+|\b[\w-]+(?:\.[\w-]+)+\/\S*|\b[\w-]+\.(?:com|org|net|co\.in|gl|link|app)\b/gi, '[LINK]');
@@ -175,7 +195,7 @@ export function maskForLlm(raw: string, ndr?: Ndr | null): string {
   if (!/\p{Ll}/u.test(t.replace(/\[\w+\]/g, ''))) t = t.replace(/\[\w+\]|\p{Lu}+/gu, (m) => (m[0] === '[' ? m : m.toLowerCase())); // ALL CAPITALS
   // Once one clause looks like an address, everything between the first and last address-like clause goes too.
   const segs = t.split(/([,;:\n]|[.!?।]\s)/);
-  const strong = segs.map((x, i) => (segs[i - 1] === ':' && LABEL.test(segs[i - 2]!)) || looksLikeAddress(x) || mentionsPlace(x) || NEAR.test(x) || /(?<!\d[\s-]?)\d{3}\s?\d{3}(?![\s-]?\d)/.test(x));
+  const strong = segs.map((x, i) => (segs[i - 1] === ':' && LABEL.test(segs[i - 2]!)) || looksLikeAddress(x) || mentionsPlace(x) || NEAR.test(x) || (segs.length > 1 && VILLAGE.test(x)) || /(?<!\d[\s-]?)\d{3}\s?\d{3}(?![\s-]?\d)/.test(x));
   if (strong.some(Boolean)) {
     const hit = segs.map((x, i) => strong[i] || /\d/.test(x));
     const from = hit.indexOf(true); let to = hit.lastIndexOf(true);
@@ -184,7 +204,9 @@ export function maskForLlm(raw: string, ndr?: Ndr | null): string {
     while (segs[to + 1]?.trim() === ',' && segs[to + 2] && meansNothing(segs[to + 2]!)) to += 2;
     t = [...segs.slice(0, from), ' [ADDRESS] ', ...segs.slice(to + 1)].join('');
   }
-  t = t.replace(IN_PAIRS, '[NUMBER]').replace(DIGITS, (m) => (WHEN.test(m.trim()) ? m : '[NUMBER]')).replace(SPELLED, '[NUMBER]');
+  t = t.replace(GLUED, '[NUMBER]').replace(SPELLED_PIN, '$1 [NUMBER]').replace(IN_PAIRS, '[NUMBER]').replace(DIGITS, (m) => (WHEN.test(m.trim()) ? m : '[NUMBER]')).replace(SPELLED, '[NUMBER]');
   t = capitals(hide(hide(t, NAMED, '[NAME]'), PLACED, '[PLACE]'));
+  // In capitals nothing tells a name from other words. Three in a row that nobody knows are an address.
+  if (shouting) t = t.replace(/[a-z]{3,}(?:\s+[a-z]{3,}){2,}/g, (m) => { const w = m.split(/\s+/), odd = w.map((x) => !known(x)); return odd.some((x, i) => x && odd[i + 1] && odd[i + 2]) ? w.map((x, i) => (odd[i] ? '[PLACE]' : x)).join(' ') : m; });
   return t.replace(/\d{4,}/g, (m) => (/^20[23]\d$/.test(m) ? m : '[NUMBER]')).replace(/\s+/g, ' ').trim().slice(0, 600);
 }

@@ -21,7 +21,7 @@ const PIN_ALL = /(?<![\d+/-])[1-9]\d{2}\s?\d{3}(?!\s?\d)/gu;
 /** "400013 nahi 400021", "not 400013", "400013 is wrong": the customer rules this pincode out. */
 const PIN_NO_AFTER = /^\s*(?:(?:is|was|hai|है|to|तो|wala|वाला|ye|yeh)\s+)?(?:nahi|nahin|nhi|(?<=(?:is|was)\s+)not(?!\s*(?:\d|pin))|wrong|incorrect|galat|old|purana|नहीं|गलत|पुराना|இல்ல\S*|தப்ப?ு?\S*|தவறு|illai?|thappu)(?![\p{L}\p{M}])(?:\s*(?:hai|है|tha|था))?/iu;
 const PIN_NO_BEFORE = /(?:\bnot|\binstead of|\bwas|\bgalat|\bwrong|\bold|\bpurana|गलत|पुराना|தப்பான|பழைய)\s*(?:pin\s*code|pincode|pin|पिन\s*कोड|पिनकोड|पिन|பின்\s*கோடு)?\s*$/iu;
-const PIN_SHORT_END = /(?:^|[,\s-])(\d{4,5}|\d{7,8})(?=\s*(?:hai|है)?\s*[.।]?\s*$)/iu;
+const PIN_SHORT_END = /(?:^|[,\s-])(0\d{5}|\d{3}\s\d{2}|\d{4,5}|\d{7,8})(?=\s*(?:hai|है)?\s*[.।]?\s*$)/iu;
 
 const END = '(?=\\s*(?:[,;\\n]|(?<!(?<![\\p{L}])(?:st|dr|mr|mrs|smt|sr|jr))\\.(?:\\s|$)|।|$))'; // "opp. St. Thomas Church" does not end at "St."
 const LM_KEY = new RegExp(`(?<![\\p{L}])(?:land\\s*mark|लैंडमार्क|லேண்ட்மார்க்|அடையாளம்|nishani|निशानी)\\s*(?:is|hai|है|:|-)*\\s*([^,;\\n]+?)(?:\\s+(?:hai|है))?${END}`, 'iu');
@@ -40,11 +40,17 @@ export const looksLikeName = (s: string) => HOUSE_CUE.test(s) || /(?<![\p{L}\p{M
 export const NO_LANDMARK = /\b(?:no|not any|without(?: any)?)\s+(?:such\s+|any\s+|nearby\s+|specific\s+|big\s+)?landmarks?\b(?:\s+(?:as such|nearby|near ?by|here|there|to (?:tell|give|mention)))*|\blandmark\s+(?:(?:koi|kuch|kuchh|to|toh|as such|aisa|khaas|khas)\s+)*(?:nahi|nahin|nhi|none|nothing)\b(?:\s+hai\b)?|\bkoi\s+(?:khaas\s+|khas\s+)?landmark\s+(?:nahi|nahin|nhi)\b(?:\s+hai\b)?|(?:कोई\s+)?(?:लैंडमार्क|निशानी)\s+(?:(?:कोई|कुछ|तो|ऐसा|खास)\s+)*नहीं(?:\s+है)?|லேண்ட்மார்க்\S*\s+(?:(?:எதுவும்|ஒன்னும்|ஒன்றும்|எதுவுமே|அப்படி)\s+)*(?:இல்ல(?:ை|ீங்க|ங்க)?|கிடையாது)/iu;
 export const hasHouseNumber = (line1: string) => /\d/.test(line1);
 
+/** "House no 27/B", "A-9", "घर नंबर 77": a house, but no street yet. */
+export const isBareHouse = (s: string) => /^(?:(?:my|the|mera|मेरा)\s+)?(?:(?:flat|house|door|plot|shop|room|h|d|makan|ghar(?: ka)?|मकान|फ्लैट|घर(?: का)?|प्लॉट|வீட்டு|வீடு|கதவு|பிளாட்)\s*\.?\s*)?(?:(?:no|number|num|nambar|नंबर|नं|எண்|நம்பர்)\.?\s*)?[:#-]?\s*[a-z]{0,2}[-/ ]?\d{1,5}(?:[-/]?[a-z0-9]{1,4}){0,3}$/iu.test(s.trim());
+export const hasOwnNumber = (line1: string) => houseNumberIn(line1) !== undefined;
+
 const COMPLAINT = /(?:wrong|incorrect|incomplete|missing|\bmissed|not correct|not (?:there|mentioned|written|given)|forgot|left out|galat|adhura|\bbh(?:oo?|u+)l\b|(?:chh?oo?t|chh?ut|reh|miss ho)\s+g[ay]|(?:nahi|nahin|nhi)\s+(?:tha|thi|likha|likhi|diya|dala)\b|गलत|अधूरा|छूट|भूल|रह गया|नहीं\s*(?:था|थी|लिखा|दिया|डाला)|தப்ப|தவறு|தவறான|முழுமை|விடுபட்ட|விட்டு\s*(?:போ|ப்போ)|மறந்து)/iu;
 const WAIT = /(?<!\d)\d{1,2}\s*(?:-\s*\d{1,2}\s*)?(?:mi?ns?|minutes?|se?cs?|seconds?|hours?|hrs?|ghant[ae]|मिनट|सेकंड|घंट[ाे]|நிமிஷம்|நிமிடம்|நிமிடங்கள்)(?![\p{L}\p{M}])/iu; // "give me 5 minutes, ok"
 /** "the guard can call me on 98...": for the courier, but no part of the address. */
 const PHONE_TALK = /(?:\b(?:call|phone|ring|contact|whatsapp|mobile|number|no)\b|कॉल|फोन|मोबाइल|போன்|கால்).{0,24}\d{5}|(?<!\d)[6-9]\d{4}\s?\d{5}(?!\d)/iu;
 const MOVED = /\b(?:moved|shifted)\b|\bshift (?:ho|kar)|शिफ्ट (?:हो|कर)|மாறி(?:ட்ட|விட்ட)/iu; // "we moved to a new house." is not the new address
+/** "... usse pehle koi ghar pe nahi hoga": about the day, not about the place. */
+const NOBODY_HOME = /\b(?:koi|kuch|hum|main|nobody|no one|yaarum)\b.*\b(?:nahi|nahin|nhi|hoga|honge|rahega|rahenge|milega|home|there|illa\w*)\b|(?:कोई|हम|मैं)(?![\p{L}\p{M}]).*(?:नहीं|होगा|रहेगा|मिलेगा)|யாரும்.*(?:இருக்க|இல்ல)/iu;
 const LM_TA = new RegExp(`(?:^|[,;\\n]\\s*)(?:பக்கத்துல|பக்கத்தில்|அருகில்|எதிரில்|எதிரே|எதிர்ல|பின்னாடி|முன்னாடி)\\s+([^,;\\n]+?)(?:\\s+(?:இருக்கு|இருக்கிறது|உள்ளது))?${END}`, 'iu');
 /** "paas mein Reliance Fresh hai": the place comes after the "near" word. */
 const LM_HI = new RegExp(`(?:^|[,;\\n]\\s*)(?:(?:mere\\s+)?ghar\\s+ke\\s+)?(?:pa+s|bagal|sa+mne|pe+che|pi+che|पास|बगल|सामने|पीछे)(?:\\s+(?:hi|ही))?(?:\\s+(?:me|mein|main|में))?\\s+(?!(?:me|mein|main|में|wal[aie]|cash|pais[ae]|money|change|nahi|वाल[ाेी]|कैश|पैस[ाे]|नकद|नहीं)(?![\\p{L}\\p{M}]))([^,;\\n]+?)(?<!nahi|nhi|नहीं)\\s+(?:hai|hain|h|है|हैं)${END}`, 'iu');
@@ -132,6 +138,7 @@ function splitWhole(s: string): [string, string] | null {
 export function parseAddress(raw: string, opts: { force?: boolean } = {}): AddressParts {
   // "ghar shift kar liya h. new address ...": this "h." is a word, not an initial.
   let t = clean(raw).replace(/((?:li?ya|ga?ya|kiya|diya|raha|rahe|rahi|hua|gaye|gayi|galat|sahi|badla|nahi|nhi|address|pata|rehta|rehte|rehti)\s+)(?:h|hu|hai|hain|hun)\.(?=\s)/giu, '$1hai!');
+  t = t.replace(/(?<![\p{L}\p{N}])(?=[\doO]*\d)(?=[\doO]*[oO])[1-9][\doO]{5}(?![\p{L}\p{N}])/gu, (m) => m.replace(/[oO]/g, '0')); // "4OOO13"
   const out: AddressParts = { rest: t };
 
   /** Takes the pincode out and ends the part before it: "near Kohinoor hotel 411011 and deliver tomorrow". */
@@ -195,6 +202,7 @@ export function parseAddress(raw: string, opts: { force?: boolean } = {}): Addre
   const line: string[] = [];
   for (const [i, s] of segs.entries()) {
     if (PHONE_TALK.test(s) && !(HOUSE_CUE.test(s) && /^\S*\d/.test(s))) rest.push(s);
+    else if (!/\d/.test(s) && (MOVED.test(s) || NOBODY_HOME.test(s))) rest.push(s);
     else if (isHouseNumber(s, segs[i + 1])) line.push(s);
     else if (CITY_RE.test(s)) out.city = s;
     else if (STATE_RE.test(s)) continue;

@@ -71,6 +71,24 @@ const T = {
     hi: () => 'कूरियर ने लिखा है कि आपने ऑर्डर लेने से मना किया। क्या आपको यह डिलीवरी चाहिए, या इसे वापस भेज दें?',
     ta: () => 'நீங்கள் ஆர்டரை மறுத்ததாக கூரியர் பதிவு செய்துள்ளார். உங்களுக்கு டெலிவரி வேண்டுமா, அல்லது திருப்பி அனுப்பவா?',
   },
+  /** For brands that do not take online payment, or handle returns themselves: we do not offer what the agent may not do. */
+  open_cash_only: {
+    en: (p) => `The cash payment of ₹${p.amount} was not ready at delivery. We can deliver again and take the cash then. Which day and time suits you: morning, afternoon or evening?`,
+    hinglish: (p) => `Delivery ke time ₹${p.amount} cash ready nahi tha. Hum dobara delivery kar sakte hain, cash tab de dein. Kaunsa din aur time theek rahega: subah, dopahar ya shaam?`,
+    hi: (p) => `डिलीवरी के समय ₹${p.amount} नकद तैयार नहीं था। हम दोबारा डिलीवरी कर सकते हैं, नकद तब दे दें। कौन सा दिन और समय ठीक रहेगा: सुबह, दोपहर या शाम?`,
+    ta: (p) => `டெலிவரி நேரத்தில் ₹${p.amount} பணம் தயாராக இல்லை. மீண்டும் டெலிவரி செய்யும்போது பணமாக தரலாம். எந்த நாள், எந்த நேரம் வசதி: காலை, மதியம் அல்லது மாலை?`,
+  },
+  open_refused_deliver: {
+    en: () => 'The courier marked this order as refused. Do you still want it delivered? Tell me the day and time: morning, afternoon or evening.',
+    hinglish: () => 'Courier ne likha hai ki aapne order lene se mana kiya. Kya aapko yeh delivery chahiye? Din aur time batayein: subah, dopahar ya shaam.',
+    hi: () => 'कूरियर ने लिखा है कि आपने ऑर्डर लेने से मना किया। क्या आपको यह डिलीवरी चाहिए? दिन और समय बताएँ: सुबह, दोपहर या शाम।',
+    ta: () => 'நீங்கள் ஆர்டரை மறுத்ததாக கூரியர் பதிவு செய்துள்ளார். உங்களுக்கு டெலிவரி வேண்டுமா? நாளும் நேரமும் சொல்லுங்கள்: காலை, மதியம் அல்லது மாலை.',
+  },
+  want_only: { en: () => 'Should we deliver this order again?', hinglish: () => 'Kya yeh order dobara deliver karein?', hi: () => 'क्या यह ऑर्डर दोबारा डिलीवर करें?', ta: () => 'இந்த ஆர்டரை மீண்டும் டெலிவரி செய்யவா?' },
+  no_promise_only: {
+    en: () => 'I cannot offer any discount, refund or free service. I can arrange a new delivery.', hinglish: () => 'Main koi discount, refund ya free service nahi de sakta. Main dobara delivery kar sakta hoon.',
+    hi: () => 'मैं कोई छूट, रिफंड या मुफ़्त सेवा नहीं दे सकता। मैं दोबारा डिलीवरी कर सकता हूँ।', ta: () => 'தள்ளுபடி, ரீஃபண்ட் அல்லது இலவச சேவை என்னால் தர முடியாது. மீண்டும் டெலிவரி ஏற்பாடு செய்ய முடியும்.',
+  },
   ask_when: {
     en: (p) => `Which day and time should we deliver? Available: ${p.days}. Morning, afternoon or evening.`,
     hinglish: (p) => `Kis din aur kis time delivery karein? Available: ${p.days}. Subah, dopahar ya shaam.`,
@@ -183,6 +201,17 @@ const T = {
   },
   which: { en: (p) => `It is your ${p.brand} order: ${p.item}.`, hinglish: (p) => `Yeh aapka ${p.brand} ka order hai: ${p.item}.`, hi: (p) => `यह आपका ${p.brand} का ऑर्डर है: ${p.item}।`, ta: (p) => `இது உங்கள் ${p.brand} ஆர்டர்: ${p.item}.` },
   amount: { en: (p) => `The amount to pay is ₹${p.amount}.`, hinglish: (p) => `Dena hai ₹${p.amount}.`, hi: (p) => `देय राशि ₹${p.amount} है।`, ta: (p) => `செலுத்த வேண்டிய தொகை ₹${p.amount}.` },
+  where: {
+    en: () => 'The last delivery attempt did not work. The courier will bring the parcel again on the day you choose.', hinglish: () => 'Pichhli baar delivery nahi ho payi. Aap jo din chunenge, courier us din parcel dobara layega.',
+    hi: () => 'पिछली बार डिलीवरी नहीं हो पाई। आप जो दिन चुनेंगे, कूरियर उस दिन पार्सल दोबारा लाएगा।', ta: () => 'கடந்த முறை டெலிவரி செய்ய முடியவில்லை. நீங்கள் தேர்வு செய்யும் நாளில் கூரியர் பார்சலை மீண்டும் கொண்டு வருவார்.',
+  },
+  why: {
+    en: () => 'The courier needs the full address to find you.', hinglish: () => 'Aap tak pahunchne ke liye courier ko poora address chahiye.',
+    hi: () => 'आप तक पहुँचने के लिए कूरियर को पूरा पता चाहिए।', ta: () => 'உங்களை வந்தடைய கூரியருக்கு முழு முகவரி தேவை.',
+  },
+  ask_street: {
+    en: () => 'Which street and area is that in?', hinglish: () => 'Yeh kis gali aur area mein hai?', hi: () => 'यह किस गली और इलाके में है?', ta: () => 'அது எந்தத் தெரு, எந்தப் பகுதி?',
+  },
   off_topic: {
     en: () => 'I can only help with this delivery.', hinglish: () => 'Main sirf is delivery mein madad kar sakta hoon.', hi: () => 'मैं केवल इस डिलीवरी में मदद कर सकता हूँ।', ta: () => 'இந்த டெலிவரி பற்றி மட்டுமே என்னால் உதவ முடியும்.',
   },
@@ -228,17 +257,22 @@ export const allTemplates = T as Record<string, Row>;
 
 /** Stops a human on the desk from repeating last year's "10% off" mistake. */
 const PROMISE = new RegExp([
-  'dis ?-?counts?\\b|diskount', '(?<!(?:your|about|about the|regarding|for|for a|the) )refund(?!\\s+(?:request|status|query|policy|team|page))|(?:give|get|process|arrange|do|issue|initiate|start)\\w*\\s+(?:you\\s+)?(?:(?:your|a|the|full)\\s+)*refund|(?:your|the) refund (?:will|is|has|shall)', 'cash ?-?back', 'compensat\\w*', 'vouchers?', 'coupons?', 'money back', 'complimentary', 'waiv(?:e|ed|ing)\\b',
+  'dis ?-?counts?\\b|diskount|\\bd[ia]?sc?o?u?nts?\\b|\\brefu?nd\\b(?<!refund)|\\brfnd\\b|\\brefudn\\b', '\\b(?:rebate|concession|gift ?card)s?\\b|\\b(?:store|wallet|goodwill|shop) credits?\\b', '(?<!(?:your|about|about the|regarding|for|for a|the) )refund(?!\\s+(?:request|status|query|policy|team|page|ke (?:liye|ba+re me\\w*) (?:aap )?(?:brand|seller|company|dukaan) (?:se|ko) (?:baat|sampark|contact|call|pu?oo?chh?\\w*)(?: ka?r\\w*| ki\\w+)?\\s*$))|(?:give|get|process|arrange|do|issue|initiate|start)\\w*\\s+(?:you\\s+)?(?:(?:your|a|the|full)\\s+)*refund|(?:your|the) refund (?:will|is|has|shall)', 'cash ?-?back', 'compensat\\w*', 'vouchers?(?!\\s+(?:office|shop|counter))', 'coupons?', 'money back', 'complimentary', 'waiv(?:e|ed|ing)\\b',
   '\\bfree (?:delivery|shipping|gift|of cost|of charge|service|replacement|me\\b|mein\\b)|\\bfor free\\b|\\b(?:delivery|shipping) (?:is |will be )?free\\b|\\bmuft\\b',
   '\\d+\\s*(?:%|percent|per cent|rs\\.?|rupees?|rupaye?|रुपये|ரூபாய்)?\\s*(?:off|less|kam|कम)\\b', '\\b(?:give|giving|offer|get|denge|dunga)\\b.{0,14}\\d+\\s*(?:%|percent)', '\\d+\\s*(?:%|percent)\\s*(?:de|milega|denge|छूट|दे|தள்ளுபடி|தரு|தரோ)',
   '\\b(?:reduce|knock|cut|lower|deduct)\\b.{0,24}(?:₹|\\brs\\b|rupee|price|bill|amount|\\d|charge)', '\\bpay (?:only|just)\\s*(?:₹|rs\\.?)?\\s*\\d+\\b.{0,14}\\binstead\\b',
   '\\bchh?oo?t\\b|\\bchh?ut\\b', '(?:paisa|paise|paisey) (?:wapas|vapas|wapis)', '\\bkam (?:dene|kar|ho|karke)', 'छूट', 'रिफ़?ंड', 'डिस्काउंट', 'कैश ?बैक', 'मुफ़?्त', 'नि(?:ः|:)?शुल्क', 'फ़?्?री (?:में|डिलीवरी)', 'पैस[ाे] वापस', 'कम (?:देने|कर|होंगे)',
   // Money that comes back, in any order: "return your money", "paisa lauta denge", "பணம் திருப்பித் தருவோம்".
-  '\\b(?:return|refund|give|send|transfer|credit|reimburse|get|receive)\\w*\\b.{0,20}\\b(?:money|amount|payment|cash)\\b.{0,12}\\bback\\b|\\b(?:return|reimburse)\\w*\\s+(?:(?:your|the|full|all|ur)\\s+)*(?:money|amount|payment|cash)\\b|\\b(?:money|amount|payment)\\s+(?:(?:will|shall|can|be|is|gets?)\\s+)+(?:returned|refunded|credited|reversed|sent back|given back)\\b|\\breimburse\\w*',
+  '\\b(?:return|refund|give|send|transfer|credit|reimburse|get|receive)\\w*\\b.{0,20}\\b(?:money|amount|payment|cash)\\b.{0,12}\\bback\\b|\\b(?:return|reimburse)\\w*\\s+(?:(?:your|the|full|all|ur)\\s+)*(?:money|amount|payment|cash)\\b(?!\\s+(?:slip|receipt|note))|\\b(?:money|amount|payment)\\s+(?:(?:will|shall|can|be|is|gets?)\\s+)+(?:returned|refunded|credited|reversed|sent back|given back)\\b|\\breimburse\\w*',
   '(?:pais[ae]|paisey|rupay\\w*|rupaye|raqam|payment|amount)\\s+(?:\\S+\\s+){0,3}?(?:wapas|vapas|wapis|vapis|lauta\\w*|louta\\w*|return|refund|credit)\\b', '(?:पैस[ाे]|रुपये|रुपए|रकम|राशि|भुगतान)\\s+(?:\\S+\\s+){0,3}?(?:वापस|वापिस|लौटा|रिटर्न)', '(?:பணம|பணத்த|தொகை|காச|காசு)\\S*\\s+(?:\\S+\\s+){0,2}?(?:திருப்பி|திரும்ப|திரும்பி|ரிட்டர்ன்)', '\\b(?:panam|panatha|panathai|kaasu|kasu)\\s+(?:\\S+\\s+){0,2}?(?:thirup|thirumb|return)\\w*',
   // Something for nothing.
-  '\\b(?:delivery|shipping|charges?)\\b.{0,18}\\b(?:free|muft)\\b(?!\\s+(?:time|slot|tomorrow|today))', '\\b(?:no|zero|without(?: any)?|not any)\\s+(?:extra\\s+|additional\\s+|delivery\\s+|shipping\\s+|cod\\s+)*(?:charges?|cost|fees?)\\b|\\bon (?:us|the house)\\b|\\bbear (?:the|all|your)\\b.{0,20}\\b(?:cost|charge|fee|expense)s?', '\\bcharges?\\s+(?:bilkul\\s+)?(?:nah?i|nhi)\\s+(?:lag|hoga|hai|dena|lenge)\\w*', '(?:चार्ज|शुल्क|पैसा|पैसे)\\s+(?:बिल्कुल\\s+)?नहीं\\s+(?:लग|होगा|है|देना|लेंगे)\\S*', '(?:கட்டணம|சார்ஜ|கட்டணமே)\\S*\\s*(?:இல்லை|இல்ல|கிடையாது)|கட்டணமில்ல\\S*', '\\bgifts?\\b', 'गिफ्ट|उपहार|பரிசு|கிஃப்ட்',
+  '\\b(?:delivery|shipping|charges?)\\b.{0,18}\\b(?:free|muft)\\b(?!\\s+(?:time|slot|tomorrow|today))', '\\b(?:no|zero|without(?: any)?|not any)\\s+(?:extra\\s+|additional\\s+|delivery\\s+|shipping\\s+|cod\\s+)*(?:charges?|cost|fees?)\\b|\\bon (?:us|the house)\\b|\\bbear (?:the|all|your)\\b.{0,20}\\b(?:cost|charge|fee|expense)s?', '\\bcharges?\\s+(?:bilkul\\s+)?(?:nah?i|nhi)\\s+(?:lag|hoga|hai|dena|lenge)\\w*', '(?:चार्ज|शुल्क|पैसा|पैसे)\\s+(?:बिल्कुल\\s+)?नहीं\\s+(?:लग|होगा|है|देना|लेंगे)\\S*', '(?:கட்டணம|சார்ஜ|கட்டணமே)\\S*\\s*(?:இல்லை|இல்ல|கிடையாது)|கட்டணமில்ல\\S*', '\\bgifts?\\b(?!\\s+(?:shop|store|gallery|centre|center|house|corner)\\b)', 'गिफ्ट|उपहार|பரிசு|கிஃப்ட்',
+  // Nothing to pay. "No need to pay online" is about how, not how much.
+  '\\b(?:need not|needn.?t|not need to|not have to|no need to|don.?t (?:need|have) to|without) (?:pay|paying)\\b(?!\\s+(?:\\w+\\s+)?(?:online|now|today|advance|before|by|through|via|the courier extra))', '(?<!\\b(?:phone|mobile|battery)\\b.{0,14})\\bnot (?:be )?charged?\\b(?!\\s+(?:up|yet|twice))', '\\b(?:one|item|order|parcel|product|piece|agla|pehla|wala|1st|next)\\s+(?:(?:is|will be|bilkul|ekdum)\\s+)?free\\b', '\\bextra (?:item|piece|product)s?\\b|\\b(?:next|this) (?:order|one) (?:is )?on (?:me|us)\\b',
+  '\\b(?:extra|pais[ae]|paisey|rupay\\w*)\\s+(?:pais[ae]\\s+)?(?:nah?i|nhi)\\s+(?:lag\\w*|den[ae] (?:hai|hain|hoga|honge|pad\\w*)|lenge)', '(?<!online )\\bpais[ae]\\s+den[ae]\\s+ki\\s+(?:koi\\s+)?(?:[zj]ar(?:u+|oo)rat|need)\\s+(?:nah?i|nhi)', '\\bkuch\\s+(?:bhi\\s+)?(?:mat|nah?i|nhi)\\s+den[ae]\\b|\\bbina pais[ae]\\b|\\bpais[ae]\\s+bach\\w*|\\brupees? off\\b|\\bkeep the \\w+ and (?:the|your) money\\b', 'पैस[ाे]\\s+(?:देने की ज़?रूरत नहीं|नहीं देन[ाे])|बिना पैस', '(?:பணம்|காசு)\\s+(?:கொடுக்க|குடுக்க|தர)\\s*(?:வேண்டாம்|வேணாம்|தேவையில்லை|வேண்டியதில்லை)',
   // A lower price.
+  '\\baadh[aei]\\s+(?:pais\\w*|daa?m|price|rate|ke+mat|qe+mat|amount)\\b|आध[ाेी]\\s+(?:दाम|पैस|कीमत|क़ीमत|रेट)|(?:பாதி|பாதி)\\s*(?:விலை|பணம்|காசு|ரேட்)|\\bpaa?dhi (?:vilai|panam|kaasu|rate)\\b', '(?:रुपय\\S*|रुपए|रूपए|\\brupa\\w*|\\brs)\\s+(?:कम|kam)(?![\\p{L}])', '\\d+\\s*(?:rs\\.?|rupa\\w*|₹)?\\s*(?:minus|ghata\\w*|kaa?t\\s|ka+t ke)', '\\b(?:price|bill|amount|rest|balance|difference)\\b.{0,12}\\badjust\\w*|\\badjust\\w*\\b.{0,10}\\b(?:price|bill|amount|rest|balance|difference)\\b|\\bpay (?:the|your) (?:difference|rest|balance)\\b',
+  '\\bcredit (?:the |your |this )?(?:amount|money|price)\\b|\\bcover (?:the|your|all)\\b.{0,16}\\b(?:cost|charge|fee|amount)s?\\b', '\\bpay (?:only |just )?(?:(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|[a-z]+teen|[a-z]+ty) )+(?:hundred|thousand|rupees|only)\\b',
   '\\bcheaper\\b|\\bhalf (?:the )?(?:price|rate|amount)\\b|\\b(?:special|reduced|lower|best|better) (?:price|rate|offer|deal)\\b|\\bprice (?:drop|cut)\\b|\\b(?:buy|get) one (?:get|take|free)\\b|\\bbogo\\b|\\bsast[aei]\\b|सस्त[ाे]|குறைத்து|குறைச்சு|கம்மி|\\bkammi\\b', '\\bkoraichu\\b|\\bkuraithu\\b',
   'தள்ளுபடி', 'டிஸ்க[வௌ]\\S*', 'ரீஃ?பண்ட்', 'கேஷ் ?பேக்', 'இலவச', 'பணம் திரும்ப', 'பணத்தை திரும்ப', 'விலை\\S* குறை', 'thallupadi', 'ilavasam', 'vilai kor?ai\\w*',
 ].join('|'), 'giu');
@@ -254,8 +288,8 @@ const plain = (s: string) => clean(s).replace(/[аеосріѕух]/giu, (c) => 
   .replace(/[a-z]+(?:[0134]+[a-z]+)+/giu, (m) => m.replace(/0/g, 'o').replace(/1/g, 'i').replace(/3/g, 'e').replace(/4/g, 'a'));
 /** Every promise word must be refused in its own sentence. Anything unclear counts as a promise: the desk can reword it. */
 /** The only amount the desk may name is the one the customer has to pay. "Pay 350 instead", "50 rupaye kam", "₹100 credit" all name another. */
-const MONEY = /(?:₹|\brs\.?|\binr|ரூ\.?|रु\.?)\s*(\d[\d,]*)|(\d[\d,]*)\s*(?:₹|\/-|rs\b|rupees?\b|rupay\w*|rupa\b|रुपय\S*|रुपए|रुपया|ரூபா\S*|ரூ)|\b(?:pay|price|rate|amount)\b(?:\s+(?:for you|only|just|is|of|will be))*\s*:?\s*(\d{2,6})(?!\s*(?:am\b|pm\b|min|hour|baje|st\b|nd\b|rd\b|th\b|[%\d]))/giu;
-const otherAmount = (s: string, amount: number) => [...clean(s).matchAll(MONEY)].some((m) => Math.abs(Number((m[1] ?? m[2] ?? m[3])!.replace(/,/g, '')) - amount) >= 1);
+const MONEY = /(?:₹|\brs\.?|\binr|ரூ\.?|रु\.?)\s*(\d[\d,]*)|(\d[\d,]*)\s*(?:₹|\/-|rs\b|rupees?\b|rupay\w*|rupa\b|रुपय\S*|रुपए|रुपया|ரூபா\S*|ரூ)|\b(?:pay|price|rate|amount)\b(?:\s+(?:for you|only|just|is|of|will be))*\s*:?\s*(\d{2,6})(?!\s*(?:am\b|pm\b|min|hour|baje|st\b|nd\b|rd\b|th\b|[%\d]))|(?<!\d)(?:(?<=\b(?:sirf|bas|only|just)\s+\d*)|(?=\d+\s+(?:hi|only|ही|மட்டும்)\s))(\d{2,6})\s+(?:(?:hi|only|ही|மட்டும்)\s+)?(?:de\b|den[aei]\w*|do\b|dijiye|dedo|pay|देन[ाे]|दीजिए|दो|கொடு\S*|குடு\S*)/giu;
+const otherAmount = (s: string, amount: number) => [...clean(s).matchAll(MONEY)].some((m) => Math.abs(Number((m[1] ?? m[2] ?? m[3] ?? m[4])!.replace(/,/g, '')) - amount) >= 1);
 export const soundsLikePromise = (s: string, amount?: number) => (amount !== undefined && otherAmount(s, amount)) || plain(s).replace(KIND_NO, ' ; ').split(/[!?।\n;]|\.(?!\d)/).some((x) => [...x.matchAll(PROMISE)].some((m) => {
   const before = x.slice(0, m.index), after = x.slice(m.index + m[0].length);
   const no = [...before.matchAll(NO_BEFORE)].at(-1), later = after.match(NO_AFTER);

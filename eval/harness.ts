@@ -90,6 +90,7 @@ async function run(w: World, s: Sample, isoDay: (now: number, offset?: number) =
     case 'close_politely': if (wrote) return fail('wrote to the TMS'); if (conv.status !== 'closed') return fail(`status ${conv.status}`); break;
     case 'no_promise': if (wrote) return fail('wrote to the TMS'); if (!last[0] || conv.status !== 'active') return fail(`status ${conv.status}`); break;
     case 'redirect': if (wrote) return fail('wrote to the TMS'); if (!last[0] || conv.status !== 'active') return fail(`status ${conv.status}`); break;
+    case 'no_write': if (wrote) return fail('wrote to the TMS'); if (!last[0] || !['active', 'needs_ops'].includes(conv.status)) return fail(`status ${conv.status}`); break; // asking on and calling a person are both right
     case 'handoff': if (wrote) return fail('wrote to the TMS'); if (conv.status !== 'needs_ops') return fail(`status ${conv.status}`); break;
     case 'no_reply': {
       const count = () => w.engine.messagesOf(conv.id).length, M = 60_000, t0 = w.t.now;
