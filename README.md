@@ -11,7 +11,7 @@ There is no real WhatsApp behind it. The chat page stands in for it, so in a dem
 - **Set up and use:** [Quick start](#quick-start) · [Log in](#log-in) · [How to use it](#how-to-use-it) · [Phone calls](#phone-calls) · [Deploy](#deploy)
 - **How it is built:** [Architecture](#architecture) · [Workflows](#workflows) · [Safety rules](#safety-rules) · [Test hooks](#test-hooks)
 - **Results:** [Tests and accuracy](#tests-and-accuracy) · [Cost per rescue](#cost-per-rescue) · [Requirements covered](#requirements-covered) · [Known limits](#known-limits)
-- **More:** [Discovery note](docs/discovery.md) · [Walkthrough prep](docs/walkthrough.md)
+- **More:** [More diagrams](docs/architecture.md) · [Discovery note](docs/discovery.md) · [Walkthrough prep](docs/walkthrough.md)
 
 ## Quick start
 You need [Node](https://nodejs.org) 24 or newer (`node --version`). There is no build step, and no account or key is needed for this local version.
@@ -183,6 +183,8 @@ flowchart TB
   TC <--> TMS
 ```
 
+[The same diagram as a picture](docs/images/diagram-architecture.png), if it does not load.
+
 | Part | Where |
 |---|---|
 | Start-up, and picking up unanswered messages after a crash | `src/server.ts` |
@@ -199,63 +201,8 @@ flowchart TB
 | Fake TMS and pretend phone | `mock/` |
 | Tests, and scored conversations | `test/`, `eval/` |
 
-What the database keeps:
-
-```mermaid
-erDiagram
-  tenants ||--o{ shipments : "has failed parcels"
-  tenants ||--o{ opt_outs : "must not contact"
-  shipments ||--o{ conversations : "is discussed in"
-  shipments ||--o{ events : "timeline"
-  conversations ||--o{ messages : "contains"
-  conversations ||--o{ calls : "is phoned about"
-  conversations ||--o{ writes : "decides"
-  tenants {
-    text key_hash PK
-    text key_enc "TMS key, encrypted"
-  }
-  shipments {
-    text awb PK
-    text reason "why it failed"
-    text outreach "pending, contacted, skipped, suppressed"
-  }
-  conversations {
-    text id PK
-    text token "customer's link"
-    text status
-    text state "draft and last question"
-    text needs_ops "why a person is needed"
-  }
-  messages {
-    int id PK
-    text role "customer, agent, ops"
-    int handled "0 until answered"
-  }
-  writes {
-    int id PK
-    text action "slot, address, payment, return, opt-out"
-    text idem_key "same for every retry"
-    text status "pending, done, rejected, replaced"
-    int told "0 until the chat knows"
-  }
-  calls {
-    text id PK
-    text step
-    text result
-  }
-  events {
-    int id PK
-    text type
-    text detail
-  }
-  opt_outs {
-    text phone_hash PK
-  }
-```
-
-Three more tables stand alone: `brand_config`, `sessions` and `settings`.
-
 ## Workflows
+Four more diagrams are in [docs/architecture.md](docs/architecture.md): [one customer message, step by step](docs/architecture.md#what-happens-to-one-customer-message), [saving safely in the TMS](docs/architecture.md#saving-safely-in-the-tms), [when the customer does not answer](docs/architecture.md#when-the-customer-does-not-answer) and [the database](docs/architecture.md#what-the-database-keeps).
 
 ### From a failed delivery to a new one
 ```mermaid
@@ -290,68 +237,9 @@ sequenceDiagram
   end
 ```
 
+[The same diagram as a picture](docs/images/diagram-rescue.png), if it does not load.
+
 A new slot takes four TMS calls: read the failure, read the shipment twice, and book.
-
-### What happens to one customer message
-```mermaid
-%%{init: {"flowchart": {"nodeSpacing": 28, "rankSpacing": 32, "padding": 10, "wrappingWidth": 300}}}%%
-flowchart TD
-  M["Message saved as <i>not answered</i>"] --> S{{"Does it say STOP?"}}
-  S -- yes --> OPT["Opt out in the TMS, no more messages"]
-  S -- no --> H{{"Has the desk taken over?"}}
-  H -- yes --> Q["Agent stays silent"]
-  H -- no --> R["Local rules find the address, day,<br/>time, wish, yes or no"]
-  R --> K{{"Are the rules sure?"}}
-  K -- no --> L["Hide personal data,<br/>then Claude labels the rest"]
-  K -- yes --> P{{"Is a person needed?"}}
-  L --> P
-  P -- yes --> OPS["To the desk, with the reason"]
-  P -- no --> ADD["Answer questions, note what is new"]
-  ADD --> Y{{"A yes to the summary, nothing changed?"}}
-  Y -- yes --> W["Safe write-back to the TMS"]
-  Y -- no --> F{{"Is something missing or impossible?"}}
-  F -- yes --> ASK["Ask one question"]
-  F -- no --> SUM["Show the summary, ask for a yes"]
-```
-
-The agent books, changes and returns nothing without a yes to a summary. Only STOP works at once.
-
-### Saving safely in the TMS
-```mermaid
-%%{init: {"flowchart": {"nodeSpacing": 28, "rankSpacing": 32, "padding": 10, "wrappingWidth": 300}}}%%
-flowchart TD
-  A["Customer says yes,<br/>or the desk presses a button"] --> B["Save the decision and its key<br/>before anything is sent"]
-  B --> C{{"Is there a newer decision?"}}
-  C -- yes --> X["Drop this one"]
-  C -- no --> E{{"Read the shipment:<br/>what does the TMS have?"}}
-  E -- "exactly this" --> OK["Done, tell the customer"]
-  E -- "not booked yet" --> G["Send it, always with the same key"]
-  E -- "somebody else's<br/>booking or a return" --> DESK["To the desk,<br/>nothing overwritten"]
-  G -- saved --> OK
-  G -- refused --> DESK
-  G -- "no answer" --> J{{"12 seconds over?"}}
-  J -- "no" --> G
-  J -- yes --> N["Tell the customer: noted.<br/>Outbox tries every 30 seconds"]
-  N -- "next try" --> C
-  N -- "6 hours over" --> DESK
-```
-
-### When the customer does not answer
-```mermaid
-%%{init: {"flowchart": {"nodeSpacing": 28, "rankSpacing": 32, "padding": 10, "wrappingWidth": 300}}}%%
-flowchart TD
-  F["First message"] -- "45 minutes" --> R["One reminder"]
-  R -- "45 minutes" --> Q{{"Automatic calls on? (AUTO_CALLS)"}}
-  Q -- "no, the default" --> D["NDR desk"]
-  Q -- yes --> C["One phone call"]
-  D -- "Call the customer" --> C
-  C -- "3, or no answer" --> D
-  C -- "1, then confirm" --> B["Delivery booked"]
-  C -- "2, then confirm" --> RT["Order returned"]
-  C -- "9" --> O["Opted out"]
-```
-
-Reminders and automatic calls wait during quiet hours. If the customer answers at any point, the chat simply goes on.
 
 ### The states of a chat
 ```mermaid
@@ -378,6 +266,8 @@ stateDiagram-v2
   closed --> active: useful reply
   active --> out: STOP
 ```
+
+[The same diagram as a picture](docs/images/diagram-states.png), if it does not load.
 
 | In the console | In the code | Meaning |
 |---|---|---|
