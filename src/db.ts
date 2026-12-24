@@ -51,7 +51,10 @@ CREATE INDEX IF NOT EXISTS call_conv ON calls(conv, created_at);
 `);
 // Columns added after the first release. Existing rows count as finished.
 const addColumn = (table: string, col: string, def: string) => {
-  if (!db.prepare(`SELECT 1 FROM pragma_table_info('${table}') WHERE name = ?`).get(col)) { db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`); return true; }
+  if (!db.prepare(`SELECT 1 FROM pragma_table_info('${table}') WHERE name = ?`).get(col)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+    return true;
+  }
   return false;
 };
 addColumn('messages', 'handled', 'INTEGER NOT NULL DEFAULT 1'); // 0 = a customer message the agent has not answered yet
@@ -60,7 +63,9 @@ addColumn('conversations', 'desk', 'TEXT'); // the person at the desk who has th
 addColumn('writes', 'over', 'TEXT'); // the booking in the TMS that the desk has agreed to replace
 addColumn('writes', 'result', 'TEXT');
 if (addColumn('writes', 'told', 'INTEGER NOT NULL DEFAULT 1')) db.exec(`UPDATE writes SET told = 0 WHERE status = 'pending'`); // 0 = the conversation does not know the result yet
-db.exec(`CREATE INDEX IF NOT EXISTS msg_open ON messages(id) WHERE handled = 0; CREATE INDEX IF NOT EXISTS wr_open ON writes(id) WHERE told = 0 OR status = 'pending';`);
+db.exec(
+  `CREATE INDEX IF NOT EXISTS msg_open ON messages(id) WHERE handled = 0; CREATE INDEX IF NOT EXISTS wr_open ON writes(id) WHERE told = 0 OR status = 'pending';`,
+);
 
 type Row = Record<string, any>;
 const cache = new Map<string, ReturnType<typeof db.prepare>>();
@@ -77,12 +82,24 @@ export const run = (sql: string, ...p: any[]) => stmt(sql).run(...p);
 let depth = 0;
 export function tx<T>(fn: () => T): T {
   if (depth) return fn();
-  db.exec('BEGIN IMMEDIATE'); depth++;
-  try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } finally { depth--; }
+  db.exec('BEGIN IMMEDIATE');
+  depth++;
+  try {
+    const r = fn();
+    db.exec('COMMIT');
+    return r;
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  } finally {
+    depth--;
+  }
 }
 
 // --- TMS keys are encrypted at rest; an eval conversation needs its key again on the next message. ---
-const aes = createHash('sha256').update('tms-key:' + config.appSecret).digest();
+const aes = createHash('sha256')
+  .update('tms-key:' + config.appSecret)
+  .digest();
 const seal = (s: string) => {
   const iv = randomBytes(12);
   const c = createCipheriv('aes-256-gcm', aes, iv);
@@ -100,11 +117,14 @@ export const saveTenant = (hash: string, key: string) =>
 export const loadTenantKey = (hash: string): string | null => {
   const r = get('SELECT key_enc FROM tenants WHERE key_hash = ?', hash);
   if (!r) return null;
-  try { return open(r.key_enc); } catch { return null; } // APP_SECRET changed
+  try {
+    return open(r.key_enc);
+  } catch {
+    return null;
+  } // APP_SECRET changed
 };
 
-export const phoneHash = (p: string) =>
-  createHmac('sha256', config.appSecret).update(p.replace(/\D/g, '').slice(-10)).digest('hex').slice(0, 24);
+export const phoneHash = (p: string) => createHmac('sha256', config.appSecret).update(p.replace(/\D/g, '').slice(-10)).digest('hex').slice(0, 24);
 
 export function addEvent(tenant: string, awb: string, conv: string | null, type: string, detail: unknown = {}, at = Date.now()) {
   run('INSERT INTO events (tenant, awb, conv, at, type, detail) VALUES (?,?,?,?,?,?)', tenant, awb, conv, at, type, JSON.stringify(detail));
@@ -114,14 +134,35 @@ export function addEvent(tenant: string, awb: string, conv: string | null, type:
 export function upsertShipment(tenant: string, n: Ndr): boolean {
   const old = get('SELECT ndr_id FROM shipments WHERE tenant = ? AND awb = ?', tenant, n.awb);
   if (old?.ndr_id === n.ndr_id) return false;
-  run(`INSERT INTO shipments (tenant, awb, ndr_id, brand, reason, attempted_at, customer_name, phone_hash, ndr, first_seen_at)
+  run(
+    `INSERT INTO shipments (tenant, awb, ndr_id, brand, reason, attempted_at, customer_name, phone_hash, ndr, first_seen_at)
        VALUES (?,?,?,?,?,?,?,?,?,?)
        ON CONFLICT(tenant, awb) DO UPDATE SET ndr_id = excluded.ndr_id, reason = excluded.reason,
          attempted_at = excluded.attempted_at, ndr = excluded.ndr, outreach = 'pending'`,
-    tenant, n.awb, n.ndr_id, n.brand, n.reason_code, n.attempted_at, n.customer.name, phoneHash(n.customer.phone), JSON.stringify(n), Date.now());
+    tenant,
+    n.awb,
+    n.ndr_id,
+    n.brand,
+    n.reason_code,
+    n.attempted_at,
+    n.customer.name,
+    phoneHash(n.customer.phone),
+    JSON.stringify(n),
+    Date.now(),
+  );
   // The delivery we had booked has failed as well, so it was no rescue.
-  if (old) run(`UPDATE conversations SET outcome = 'failed_again' WHERE tenant = ? AND awb = ? AND channel = 'web' AND outcome = 'reattempt'`, tenant, n.awb);
-  addEvent(tenant, n.awb, null, 'ndr_received', { reason: n.reason_code, remark: n.courier_remark, attempt_no: n.attempt_no, attempted_at: n.attempted_at });
+  if (old)
+    run(
+      `UPDATE conversations SET outcome = 'failed_again' WHERE tenant = ? AND awb = ? AND channel = 'web' AND outcome = 'reattempt'`,
+      tenant,
+      n.awb,
+    );
+  addEvent(tenant, n.awb, null, 'ndr_received', {
+    reason: n.reason_code,
+    remark: n.courier_remark,
+    attempt_no: n.attempt_no,
+    attempted_at: n.attempted_at,
+  });
   return true;
 }
 export const loadNdr = (tenant: string, awb: string): Ndr | null => {
@@ -130,7 +171,8 @@ export const loadNdr = (tenant: string, awb: string): Ndr | null => {
 };
 
 export const setting = (key: string) => get<{ value: string }>('SELECT value FROM settings WHERE key = ?', key)?.value;
-export const saveSetting = (key: string, value: string) => run('INSERT INTO settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, value);
+export const saveSetting = (key: string, value: string) =>
+  run('INSERT INTO settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, value);
 
 export const isSuppressed = (tenant: string, hash: string) =>
   Boolean(get('SELECT 1 AS x FROM opt_outs WHERE tenant = ? AND phone_hash = ?', tenant, hash));

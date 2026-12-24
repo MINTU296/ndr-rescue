@@ -14,7 +14,9 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-concurrency=4 \"test/*.test.ts\"",
     "eval": "node --env-file-if-exists=.env eval/run.ts",
-    "smoke": "node --env-file-if-exists=.env eval/live-smoke.ts"
+    "smoke": "node --env-file-if-exists=.env eval/live-smoke.ts",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.24.0",
@@ -24,6 +26,7 @@
   "devDependencies": {
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.12",
+    "prettier": "^3.10.3",
     "typescript": "^7.1.2"
   }
 }

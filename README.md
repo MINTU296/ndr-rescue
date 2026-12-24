@@ -110,7 +110,7 @@ npm run eval -- --faults    # same, with 10% errors and 30% of write responses l
 npm run eval -- --save      # also updates eval/last-report.json (the pushed one: rules only, no faults)
 npm run smoke               # plays customers against a running app and the real sandbox
 ```
-`npm run eval` scores the client's 300 samples if the pack is unzipped to `data/pack`. The pack is not in this repo.
+`npm run typecheck` and `npm run format` check the types and lay out the code. `npm run eval` scores the client's 300 samples if the pack is unzipped to `data/pack`. The pack is not in this repo.
 
 Results with **local rules only, no LLM**, unless a row says otherwise:
 

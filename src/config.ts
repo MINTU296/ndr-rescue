@@ -43,7 +43,10 @@ export const config = {
   usdInr: num('USD_INR', 90),
   channelCostInr: num('CHANNEL_COST_INR', 0),
   autoOutreach: flag('AUTO_OUTREACH'),
-  pilotBrands: (env.PILOT_BRANDS || '').split(',').map((s) => s.trim()).filter(Boolean),
+  pilotBrands: (env.PILOT_BRANDS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean),
   reminderAfterMin: num('REMINDER_AFTER_MIN', 45),
   handoffAfterMin: num('HANDOFF_AFTER_MIN', 45),
   quietStart: num('QUIET_START_HOUR', 21),

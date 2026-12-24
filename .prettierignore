@@ -1,0 +1,9 @@
+data
+public/*.html
+eval/*.json*
+test/judge-lists.json
+package-lock.json
+*.md
+*.yml
+*.yaml
+jc

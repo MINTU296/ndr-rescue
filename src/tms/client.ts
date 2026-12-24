@@ -6,26 +6,45 @@ import { RateLimiter, type Priority } from './limiter.ts';
 export type Slot = 'morning' | 'afternoon' | 'evening';
 export type Address = { line1: string; landmark?: string | null; city: string; pincode: string };
 export type Ndr = {
-  ndr_id: string; awb: string; brand: string; reason_code: string; courier_remark: string;
-  attempt_no: number; attempted_at: string; payment_mode: string; cod_amount: number;
+  ndr_id: string;
+  awb: string;
+  brand: string;
+  reason_code: string;
+  courier_remark: string;
+  attempt_no: number;
+  attempted_at: string;
+  payment_mode: string;
+  cod_amount: number;
   customer: { name: string; phone: string; preferred_language: string | null };
-  address: Address; items: { sku: string; name: string; qty: number }[]; status?: string;
+  address: Address;
+  items: { sku: string; name: string; qty: number }[];
+  status?: string;
 };
 export type Shipment = {
-  awb: string; status: string; payment_mode: string; payment_link?: string | null; address: Address;
-  next_attempt: { date: string; slot: Slot } | null; opted_out: boolean;
+  awb: string;
+  status: string;
+  payment_mode: string;
+  payment_link?: string | null;
+  address: Address;
+  next_attempt: { date: string; slot: Slot } | null;
+  opted_out: boolean;
   timeline?: { at: string; event: string; detail: string }[];
 };
 /** The booking that still counts. When an attempt fails again, the parcel goes back to NDR with the old slot still on it. */
-export const liveBooking = (s: Shipment, today: string) => (s.status === 'NDR' && s.next_attempt && s.next_attempt.date <= today ? null : s.next_attempt);
+export const liveBooking = (s: Shipment, today: string) =>
+  s.status === 'NDR' && s.next_attempt && s.next_attempt.date <= today ? null : s.next_attempt;
 export type Page = { data: Ndr[]; page: number; total: number; next_page: number | null };
 
 /** `retryable` means we do not know whether the call took effect; anything else is a definite answer. */
 export class TmsError extends Error {
-  status: number; code: string; retryable: boolean;
+  status: number;
+  code: string;
+  retryable: boolean;
   constructor(status: number, code: string, message: string, retryable: boolean) {
     super(message);
-    this.status = status; this.code = code; this.retryable = retryable;
+    this.status = status;
+    this.code = code;
+    this.retryable = retryable;
   }
 }
 
@@ -77,7 +96,11 @@ export class TmsClient {
         });
         const text = await res.text(); // a cut-off body throws here and is retried like any lost response
         let json: any = null;
-        try { json = JSON.parse(text); } catch { /* handled below */ }
+        try {
+          json = JSON.parse(text);
+        } catch {
+          /* handled below */
+        }
         if (res.ok && json !== null) return json as T;
         const code = json?.error?.code ?? `HTTP_${res.status}`;
         if (res.status === 429) {

@@ -1,52 +1,217 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark">
-<title>Pretend phone</title>
-<style>
-  :root { --ink: #14211c; --soft: #5b6b64; --line: #d5ddd9; --page: #eef2f0; --card: #fff; --go: #0b7a5e; --no: #b3362b; }
-  @media (prefers-color-scheme: dark) { :root { --ink: #e8efec; --soft: #9fb0a8; --line: #33413b; --page: #0f1714; --card: #18231f; --go: #1c9a78; --no: #d4574b; } }
-  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--page); color: var(--ink); font: 16px/1.5 system-ui, 'Noto Sans', sans-serif; }
-  main { width: min(360px, 92vw); background: var(--card); border: 1px solid var(--line); border-radius: 28px; padding: 28px 24px; box-sizing: border-box; }
-  h1 { font-size: 20px; margin: 0; } #state { color: var(--soft); margin: 4px 0 18px; }
-  #heard { min-height: 150px; max-height: 260px; overflow: auto; border-block: 1px solid var(--line); padding: 14px 0; margin-bottom: 18px; } #heard p { margin: 0 0 12px; } #heard p:not(:last-child) { color: var(--soft); }
-  .keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; } button { font: inherit; font-size: 20px; padding: 12px 0; border: 1px solid var(--line); border-radius: 14px; background: none; color: inherit; cursor: pointer; }
-  button:disabled { opacity: .35; cursor: default; } button:focus-visible { outline: 3px solid var(--go); outline-offset: 2px; }
-  .row { display: flex; gap: 10px; margin-top: 14px; } .row button { flex: 1; font-size: 16px; } .go { background: var(--go); border-color: var(--go); color: #fff; } .no { background: var(--no); border-color: var(--no); color: #fff; }
-  label { display: flex; gap: 8px; align-items: center; margin-top: 16px; color: var(--soft); } [hidden] { display: none !important; }
-</style>
-</head>
-<body>
-<main>
-  <h1>Pretend phone</h1><p id="state" role="status">Waiting for a call</p>
-  <div id="heard" aria-live="polite"></div>
-  <div class="keys" id="keys"></div>
-  <div class="row"><button class="go" id="answer" hidden>Pick up</button><button class="no" id="decline" hidden>Do not answer</button><button class="no" id="hangup" hidden>Hang up</button><button id="silent" hidden>Press nothing</button></div>
-  <label><input type="checkbox" id="voice" checked> Read aloud, if this browser has the voice</label>
-</main>
-<script>
-const $ = (id) => document.getElementById(id); let shown = 0, sid = '', busy = false;
-const post = async (path, body = {}) => { if (busy) return; busy = true; speechSynthesis.cancel(); draw(last); try { const r = await fetch(path, { method: 'POST', body: JSON.stringify(body) }); if (!r.ok) $('state').textContent = (await r.json()).error || 'Something went wrong'; } finally { busy = false; await poll(); } };
-for (const k of '123456789*0#') { const b = document.createElement('button'); b.textContent = k; b.onclick = () => post('/press', { key: k }); $('keys').append(b); }
-$('answer').onclick = () => post('/answer'); $('decline').onclick = () => post('/decline'); $('hangup').onclick = () => post('/hangup'); $('silent').onclick = () => post('/press', { key: '' });
-let last = null;
-function draw(s) {
-  last = s; const ringing = s?.status === 'ringing', live = s?.status === 'in-progress';
-  $('answer').hidden = $('decline').hidden = !ringing; $('hangup').hidden = $('silent').hidden = !live;
-  document.querySelectorAll('#keys button, #silent').forEach((b) => { b.disabled = busy || !s?.asking; });
-  $('state').textContent = !s ? 'Waiting for a call' : ringing ? `Ringing: ${s.to}` : live ? 'On the call' : 'Call over. Waiting for the next one';
-}
-async function poll() {
-  let s; try { s = await (await fetch('/state')).json(); } catch { $('state').textContent = 'The pretend phone service is not running'; return; }
-  if (busy) return;
-  if (s && s.sid !== sid) { sid = s.sid; shown = 0; $('heard').replaceChildren(); }
-  draw(s);
-  for (; s && shown < s.heard.length; shown++) {
-    const p = document.createElement('p'); p.textContent = s.heard[shown]; p.lang = s.lang; $('heard').append(p); $('heard').scrollTop = 1e9;
-    if ($('voice').checked) { const u = new SpeechSynthesisUtterance(s.heard[shown]); u.lang = s.lang; const v = speechSynthesis.getVoices().find((x) => x.lang.replace('_', '-') === s.lang); if (v) u.voice = v; if (v || s.lang.startsWith('en')) speechSynthesis.speak(u); }
-  }
-}
-poll(); setInterval(poll, 700);
-</script>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Pretend phone</title>
+    <style>
+      :root {
+        --ink: #14211c;
+        --soft: #5b6b64;
+        --line: #d5ddd9;
+        --page: #eef2f0;
+        --card: #fff;
+        --go: #0b7a5e;
+        --no: #b3362b;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --ink: #e8efec;
+          --soft: #9fb0a8;
+          --line: #33413b;
+          --page: #0f1714;
+          --card: #18231f;
+          --go: #1c9a78;
+          --no: #d4574b;
+        }
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        background: var(--page);
+        color: var(--ink);
+        font:
+          16px/1.5 system-ui,
+          'Noto Sans',
+          sans-serif;
+      }
+      main {
+        width: min(360px, 92vw);
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 28px;
+        padding: 28px 24px;
+        box-sizing: border-box;
+      }
+      h1 {
+        font-size: 20px;
+        margin: 0;
+      }
+      #state {
+        color: var(--soft);
+        margin: 4px 0 18px;
+      }
+      #heard {
+        min-height: 150px;
+        max-height: 260px;
+        overflow: auto;
+        border-block: 1px solid var(--line);
+        padding: 14px 0;
+        margin-bottom: 18px;
+      }
+      #heard p {
+        margin: 0 0 12px;
+      }
+      #heard p:not(:last-child) {
+        color: var(--soft);
+      }
+      .keys {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 10px;
+      }
+      button {
+        font: inherit;
+        font-size: 20px;
+        padding: 12px 0;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        background: none;
+        color: inherit;
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.35;
+        cursor: default;
+      }
+      button:focus-visible {
+        outline: 3px solid var(--go);
+        outline-offset: 2px;
+      }
+      .row {
+        display: flex;
+        gap: 10px;
+        margin-top: 14px;
+      }
+      .row button {
+        flex: 1;
+        font-size: 16px;
+      }
+      .go {
+        background: var(--go);
+        border-color: var(--go);
+        color: #fff;
+      }
+      .no {
+        background: var(--no);
+        border-color: var(--no);
+        color: #fff;
+      }
+      label {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        margin-top: 16px;
+        color: var(--soft);
+      }
+      [hidden] {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Pretend phone</h1>
+      <p id="state" role="status">Waiting for a call</p>
+      <div id="heard" aria-live="polite"></div>
+      <div class="keys" id="keys"></div>
+      <div class="row">
+        <button class="go" id="answer" hidden>Pick up</button><button class="no" id="decline" hidden>Do not answer</button
+        ><button class="no" id="hangup" hidden>Hang up</button><button id="silent" hidden>Press nothing</button>
+      </div>
+      <label><input type="checkbox" id="voice" checked /> Read aloud, if this browser has the voice</label>
+    </main>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      let shown = 0,
+        sid = '',
+        busy = false;
+      const post = async (path, body = {}) => {
+        if (busy) return;
+        busy = true;
+        speechSynthesis.cancel();
+        draw(last);
+        try {
+          const r = await fetch(path, { method: 'POST', body: JSON.stringify(body) });
+          if (!r.ok) $('state').textContent = (await r.json()).error || 'Something went wrong';
+        } finally {
+          busy = false;
+          await poll();
+        }
+      };
+      for (const k of '123456789*0#') {
+        const b = document.createElement('button');
+        b.textContent = k;
+        b.onclick = () => post('/press', { key: k });
+        $('keys').append(b);
+      }
+      $('answer').onclick = () => post('/answer');
+      $('decline').onclick = () => post('/decline');
+      $('hangup').onclick = () => post('/hangup');
+      $('silent').onclick = () => post('/press', { key: '' });
+      let last = null;
+      function draw(s) {
+        last = s;
+        const ringing = s?.status === 'ringing',
+          live = s?.status === 'in-progress';
+        $('answer').hidden = $('decline').hidden = !ringing;
+        $('hangup').hidden = $('silent').hidden = !live;
+        document.querySelectorAll('#keys button, #silent').forEach((b) => {
+          b.disabled = busy || !s?.asking;
+        });
+        $('state').textContent = !s
+          ? 'Waiting for a call'
+          : ringing
+            ? `Ringing: ${s.to}`
+            : live
+              ? 'On the call'
+              : 'Call over. Waiting for the next one';
+      }
+      async function poll() {
+        let s;
+        try {
+          s = await (await fetch('/state')).json();
+        } catch {
+          $('state').textContent = 'The pretend phone service is not running';
+          return;
+        }
+        if (busy) return;
+        if (s && s.sid !== sid) {
+          sid = s.sid;
+          shown = 0;
+          $('heard').replaceChildren();
+        }
+        draw(s);
+        for (; s && shown < s.heard.length; shown++) {
+          const p = document.createElement('p');
+          p.textContent = s.heard[shown];
+          p.lang = s.lang;
+          $('heard').append(p);
+          $('heard').scrollTop = 1e9;
+          if ($('voice').checked) {
+            const u = new SpeechSynthesisUtterance(s.heard[shown]);
+            u.lang = s.lang;
+            const v = speechSynthesis.getVoices().find((x) => x.lang.replace('_', '-') === s.lang);
+            if (v) u.voice = v;
+            if (v || s.lang.startsWith('en')) speechSynthesis.speak(u);
+          }
+        }
+      }
+      poll();
+      setInterval(poll, 700);
+    </script>
+  </body>
 </html>

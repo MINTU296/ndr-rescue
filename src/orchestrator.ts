@@ -11,13 +11,20 @@ import { callNext, sweepCalls } from './voice/calls.ts';
 export const pilot = { tenant: '', lastSync: 0, lastError: '', lastPage: 1, total: 0, unread: Infinity };
 const inPilot = (brand: string) => config.pilotBrands.length === 0 || config.pilotBrands.includes(brand);
 export const isQuiet = (now: number) => {
-  const h = istNow(now).getUTCHours(), { quietStart: s, quietEnd: e } = config;
+  const h = istNow(now).getUTCHours(),
+    { quietStart: s, quietEnd: e } = config;
   return s === e ? false : s > e ? h >= s || h < e : h >= s && h < e;
 };
 
 /** The switch in the console wins over AUTO_OUTREACH, and survives a restart. */
-export const outreachOn = () => { const s = setting('auto_outreach'); return s === undefined ? config.autoOutreach : s === '1'; };
-export const setOutreach = (on: boolean) => { saveSetting('auto_outreach', on ? '1' : '0'); log.info('outreach_switched', { on }); };
+export const outreachOn = () => {
+  const s = setting('auto_outreach');
+  return s === undefined ? config.autoOutreach : s === '1';
+};
+export const setOutreach = (on: boolean) => {
+  saveSetting('auto_outreach', on ? '1' : '0');
+  log.info('outreach_switched', { on });
+};
 
 export function initPilot() {
   if (!config.tmsApiKey) return;
@@ -38,17 +45,23 @@ export async function sync(full: boolean) {
   let fresh = 0;
   if (full) pilot.unread = Infinity;
   try {
-    const first = await tms.listNdr(pilot.unread === Infinity ? 1 : pilot.lastPage), last = Math.max(1, Math.ceil(first.total / 50));
+    const first = await tms.listNdr(pilot.unread === Infinity ? 1 : pilot.lastPage),
+      last = Math.max(1, Math.ceil(first.total / 50));
     pilot.unread = Math.min(pilot.unread, last);
     for (let n = last; n >= 1; n--) {
-      const p = n === last && n === first.page ? first : await tms.listNdr(n), before = fresh;
+      const p = n === last && n === first.page ? first : await tms.listNdr(n),
+        before = fresh;
       for (const x of p.data) if (inPilot(x.brand) && upsertShipment(pilot.tenant, x)) fresh++;
       pilot.total = p.total;
       if (n === pilot.unread) pilot.unread--;
-      else if (n < last && fresh === before) { if (!pilot.unread) break; n = pilot.unread + 1; } // nothing new here, so on to what is still unread
+      else if (n < last && fresh === before) {
+        if (!pilot.unread) break;
+        n = pilot.unread + 1;
+      } // nothing new here, so on to what is still unread
     }
     pilot.lastPage = last;
-    pilot.lastSync = Date.now(); pilot.lastError = '';
+    pilot.lastSync = Date.now();
+    pilot.lastError = '';
     if (fresh || full) log.info('ndr_sync', { full, fresh, total: pilot.total });
   } catch (e) {
     pilot.lastError = (e as Error).message;
@@ -69,13 +82,37 @@ export async function contact(tenant: string, awb: string) {
     const s = get('SELECT * FROM shipments WHERE tenant=? AND awb=?', tenant, awb);
     if (!s || s.outreach !== 'pending') return null;
     const done = (v: string) => run('UPDATE shipments SET outreach=? WHERE tenant=? AND awb=?', v, tenant, awb);
-    if (isSuppressed(tenant, s.phone_hash)) { done('suppressed'); addEvent(tenant, awb, null, 'not_contacted', { why: 'customer has opted out' }); return null; }
+    if (isSuppressed(tenant, s.phone_hash)) {
+      done('suppressed');
+      addEvent(tenant, awb, null, 'not_contacted', { why: 'customer has opted out' });
+      return null;
+    }
     // One extra read per customer: never message someone who opted out elsewhere or is already booked.
     const ship = await clientFor(tenant).getShipment(awb, 'background');
-    if (ship.opted_out) { done('suppressed'); addEvent(tenant, awb, null, 'not_contacted', { why: 'opted out in the TMS' }); return null; }
-    if (ship.status !== 'NDR') { done('skipped'); addEvent(tenant, awb, null, 'not_contacted', { why: ship.next_attempt ? `already booked in the TMS for ${ship.next_attempt.date}, ${ship.next_attempt.slot}` : /RTO/.test(ship.status) ? 'already being returned' : `TMS status is ${ship.status}` }); return null; }
-    if (!(await supersede(tenant, awb))) { done('contacted'); return null; }
-    return tx(() => { done('contacted'); return startConversation(tenant, JSON.parse(s.ndr) as Ndr, 'web', ship); }); // together, so a crash cannot greet twice
+    if (ship.opted_out) {
+      done('suppressed');
+      addEvent(tenant, awb, null, 'not_contacted', { why: 'opted out in the TMS' });
+      return null;
+    }
+    if (ship.status !== 'NDR') {
+      done('skipped');
+      addEvent(tenant, awb, null, 'not_contacted', {
+        why: ship.next_attempt
+          ? `already booked in the TMS for ${ship.next_attempt.date}, ${ship.next_attempt.slot}`
+          : /RTO/.test(ship.status)
+            ? 'already being returned'
+            : `TMS status is ${ship.status}`,
+      });
+      return null;
+    }
+    if (!(await supersede(tenant, awb))) {
+      done('contacted');
+      return null;
+    }
+    return tx(() => {
+      done('contacted');
+      return startConversation(tenant, JSON.parse(s.ndr) as Ndr, 'web', ship);
+    }); // together, so a crash cannot greet twice
   });
 }
 
@@ -84,23 +121,36 @@ export async function outreach(limit = 5) {
   if (!outreachOn() || !pilot.tenant || isQuiet(clock.now())) return;
   for (const s of all('SELECT awb FROM shipments WHERE tenant=? AND outreach=? ORDER BY attempted_at DESC LIMIT ?', pilot.tenant, 'pending', limit)) {
     if (!outreachOn()) return; // switched off while this batch was running
-    try { await contact(pilot.tenant, s.awb); } catch (e) { log.warn('outreach_failed', { awb: s.awb, why: (e as Error).message }); }
+    try {
+      await contact(pilot.tenant, s.awb);
+    } catch (e) {
+      log.warn('outreach_failed', { awb: s.awb, why: (e as Error).message });
+    }
   }
 }
 
 /** One reminder, then one phone call if calls are on, then the desk. Reminders and calls respect quiet hours; handing over to the desk contacts nobody. */
 export async function followUps(now = clock.now()) {
-  const R = config.reminderAfterMin * 60_000, H = config.handoffAfterMin * 60_000;
+  const R = config.reminderAfterMin * 60_000,
+    H = config.handoffAfterMin * 60_000;
   if (!isQuiet(now)) {
-    for (const c of all(`SELECT id, tenant, awb, channel FROM conversations WHERE status='active' AND reminded_at IS NULL AND last_agent_at < ? AND (last_customer_at IS NULL OR last_customer_at <= last_agent_at)`, now - R)) {
+    for (const c of all(
+      `SELECT id, tenant, awb, channel FROM conversations WHERE status='active' AND reminded_at IS NULL AND last_agent_at < ? AND (last_customer_at IS NULL OR last_customer_at <= last_agent_at)`,
+      now - R,
+    )) {
       if (c.channel === 'web') {
-        try { if (await settledElsewhere(c.id, await clientFor(c.tenant).getShipment(c.awb, 'background'))) continue; }
-        catch (e) { log.warn('reminder_postponed', { awb: c.awb, why: (e as Error).message }); continue; } // tried again in 20 seconds
+        try {
+          if (await settledElsewhere(c.id, await clientFor(c.tenant).getShipment(c.awb, 'background'))) continue;
+        } catch (e) {
+          log.warn('reminder_postponed', { awb: c.awb, why: (e as Error).message });
+          continue;
+        } // tried again in 20 seconds
       }
       await remind(c.id);
     }
   }
-  for (const c of all(`SELECT id FROM conversations WHERE status='active' AND reminded_at < ?`, now - H)) if (!(await callNext(c.id, isQuiet(now)))) await giveUp(c.id);
+  for (const c of all(`SELECT id FROM conversations WHERE status='active' AND reminded_at < ?`, now - H))
+    if (!(await callNext(c.id, isQuiet(now)))) await giveUp(c.id);
 }
 
 export async function drainOutbox() {
@@ -110,7 +160,11 @@ export async function drainOutbox() {
 
 const loop = (name: string, ms: number, fn: () => Promise<unknown>) => {
   const tick = async () => {
-    try { await fn(); } catch (e) { log.error('loop_failed', { name, why: (e as Error).message }); }
+    try {
+      await fn();
+    } catch (e) {
+      log.error('loop_failed', { name, why: (e as Error).message });
+    }
     setTimeout(tick, ms).unref();
   };
   void tick();
@@ -123,7 +177,10 @@ export function startLoops() {
   let n = 0;
   loop('sync', config.pollIntervalSec * 1000, () => sync(n++ % 30 === 0));
   loop('outreach', 3_000, () => outreach());
-  if (config.publicUrl.startsWith('https://')) void clientFor(pilot.tenant).registerWebhook(`${config.publicUrl}/webhooks/tms/${webhookSecret()}`).catch((e) => log.warn('webhook_register_failed', { why: e.message }));
+  if (config.publicUrl.startsWith('https://'))
+    void clientFor(pilot.tenant)
+      .registerWebhook(`${config.publicUrl}/webhooks/tms/${webhookSecret()}`)
+      .catch((e) => log.warn('webhook_register_failed', { why: e.message }));
 }
 import { createHmac } from 'node:crypto';
 export const webhookSecret = () => createHmac('sha256', config.appSecret).update('webhook').digest('hex').slice(0, 32);

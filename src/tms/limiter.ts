@@ -36,7 +36,10 @@ export class RateLimiter {
   }
 
   private drain() {
-    if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
     for (;;) {
       const head = this.queue[0];
       if (!head) return;

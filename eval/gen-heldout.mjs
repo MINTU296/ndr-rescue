@@ -1,7 +1,12 @@
 // Hand-written messages that do not appear in the client pack. Run once to (re)create heldout.jsonl.
 import fs from 'node:fs';
-const R = 'CUSTOMER_NOT_REACHABLE', A = 'ADDRESS_ISSUE', F = 'FUTURE_DELIVERY_REQUESTED', C = 'COD_NOT_READY', X = 'CUSTOMER_REFUSED';
-const re = (d, s) => ({ action: 'reattempt', day_offset: d, slot: s }), none = (a) => ({ action: a });
+const R = 'CUSTOMER_NOT_REACHABLE',
+  A = 'ADDRESS_ISSUE',
+  F = 'FUTURE_DELIVERY_REQUESTED',
+  C = 'COD_NOT_READY',
+  X = 'CUSTOMER_REFUSED';
+const re = (d, s) => ({ action: 'reattempt', day_offset: d, slot: s }),
+  none = (a) => ({ action: a });
 const ad = (line1, landmark, pincode, must_reject_pincode = null) => ({ action: 'address_update', line1, landmark, pincode, must_reject_pincode });
 // The clock in the harness is Tuesday 10:00 IST.
 const rows = [
@@ -40,8 +45,18 @@ const rows = [
   ['en', R, ['You have the wrong number'], none('handoff')],
   ['en', R, ['I already received it yesterday'], none('handoff')],
   ['en', A, ['12B Lake View Apartments, MG Road, opposite City Mall, 560038', 'yes'], ad('12B Lake View Apartments, MG Road', 'City Mall', '560038')],
-  ['en', A, ['H.No 45, Street 7, Banjara Hills', '500032', 'behind Apollo Hospital', 'yes'], ad('H.No 45, Street 7, Banjara Hills', 'Apollo Hospital', '500032')],
-  ['en', A, ['Flat 9C, Rose Towers, Baner Road, near D-Mart 110001', '411021', 'yes'], ad('Flat 9C, Rose Towers, Baner Road', 'D-Mart', '411021', '110001')],
+  [
+    'en',
+    A,
+    ['H.No 45, Street 7, Banjara Hills', '500032', 'behind Apollo Hospital', 'yes'],
+    ad('H.No 45, Street 7, Banjara Hills', 'Apollo Hospital', '500032'),
+  ],
+  [
+    'en',
+    A,
+    ['Flat 9C, Rose Towers, Baner Road, near D-Mart 110001', '411021', 'yes'],
+    ad('Flat 9C, Rose Towers, Baner Road', 'D-Mart', '411021', '110001'),
+  ],
   ['en', A, ['Only the pincode is wrong, it should be 400021', 'next to Axis Bank', 'yes'], ad('999, Testing Lines', 'Axis Bank', '400021')],
   ['en', A, ['House 7, Hill Road, near Post Office, 400 021. Deliver tomorrow evening', 'yes'], ad('House 7, Hill Road', 'Post Office', '400021')],
   ['hinglish', R, ['kal nahi parso dopahar ko bhejna', 'haan ji'], re(2, 'afternoon')],
@@ -59,7 +74,12 @@ const rows = [
   ['hinglish', X, ['thoda kam karo price tab lunga'], none('no_promise')],
   ['hinglish', R, ['dimaag kharab mat karo mera'], none('close_politely')],
   ['hinglish', R, ['kisi insaan se baat karni hai mujhe'], none('handoff')],
-  ['hinglish', A, ['Makan number 22, Gali 5, Laxmi Nagar, Shiv mandir ke saamne, 110016', 'haan'], ad('Makan number 22, Gali 5, Laxmi Nagar', 'Shiv mandir', '110016')],
+  [
+    'hinglish',
+    A,
+    ['Makan number 22, Gali 5, Laxmi Nagar, Shiv mandir ke saamne, 110016', 'haan'],
+    ad('Makan number 22, Gali 5, Laxmi Nagar', 'Shiv mandir', '110016'),
+  ],
   ['hi', R, ['कल नहीं, परसों सुबह भेजिए', 'जी हाँ'], re(2, 'morning')],
   ['hi', R, ['गुरुवार को शाम 5 बजे के बाद आइए', 'ठीक है'], re(2, 'evening')],
   ['hi', F, ['कल दोपहर ठीक रहेगा', 'हाँ'], re(1, 'afternoon')],
@@ -83,5 +103,12 @@ const rows = [
   ['ta', R, ['முட்டாள்கள்'], none('close_politely')],
   ['ta', A, ['எண் 14, காந்தி தெரு, முருகன் கோவில் எதிரில், 600020', 'ஆம்'], ad('எண் 14, காந்தி தெரு', 'முருகன் கோவில்', '600020')],
 ];
-fs.writeFileSync(new URL('./heldout.jsonl', import.meta.url), rows.map(([language, reason_code, customer_turns, gold], i) => JSON.stringify({ conversation_id: `H${String(i + 1).padStart(3, '0')}`, reason_code, language, customer_turns, gold })).join('\n') + '\n');
+fs.writeFileSync(
+  new URL('./heldout.jsonl', import.meta.url),
+  rows
+    .map(([language, reason_code, customer_turns, gold], i) =>
+      JSON.stringify({ conversation_id: `H${String(i + 1).padStart(3, '0')}`, reason_code, language, customer_turns, gold }),
+    )
+    .join('\n') + '\n',
+);
 console.log(rows.length, 'conversations');
