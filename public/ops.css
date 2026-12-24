@@ -308,6 +308,7 @@ nav a[aria-current] {
   border-color: var(--accent);
 }
 .views span {
+  display: block; /* under the label: beside it, four-digit counts push the last button out of the column */
   font-variant-numeric: tabular-nums;
   font-weight: 400;
 }
