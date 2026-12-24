@@ -1,58 +1,398 @@
 # NDR rescue agent for Dellivery
 
-When a cash-on-delivery parcel cannot be delivered, this agent chats with the customer in English, Hindi, Hinglish or Tamil, fixes the problem, and writes the result to Dellivery's transport system (TMS). If nobody answers the chat, the desk can have it phone the customer. The NDR desk watches every chat, takes over when a person is needed, and can fix the delivery itself.
+When a cash-on-delivery parcel cannot be delivered, this agent chats with the customer in English, Hindi, Hinglish or Tamil, fixes the problem, and writes the result to Dellivery's transport system (TMS). If nobody answers the chat, the desk can have it phone the customer. The NDR desk watches every chat, takes over when a person is needed, and can fix the delivery itself. ("NDR" is a non-delivery report: one failed delivery.)
 
-[Discovery note](docs/discovery.md) · [Walkthrough prep](docs/walkthrough.md)
+There is no real WhatsApp behind it. The chat page stands in for it, so in a demo you open the customer's chat link yourself.
 
-## Run it
-Needs Node 24 or newer. There is no build step.
+![The desk console: chats on the left, one chat in the middle, the shipment and the fixes on the right](docs/images/chats.png)
 
+*All pictures show made-up customers on the fake TMS.*
+
+- **Set up and use:** [Quick start](#quick-start) · [Log in](#log-in) · [How to use it](#how-to-use-it) · [Phone calls](#phone-calls) · [Deploy](#deploy)
+- **How it is built:** [Architecture](#architecture) · [Workflows](#workflows) · [Safety rules](#safety-rules) · [Test hooks](#test-hooks)
+- **Results:** [Tests and accuracy](#tests-and-accuracy) · [Cost per rescue](#cost-per-rescue) · [Requirements covered](#requirements-covered) · [Known limits](#known-limits)
+- **More:** [Discovery note](docs/discovery.md) · [Walkthrough prep](docs/walkthrough.md)
+
+## Quick start
+You need [Node](https://nodejs.org) 24 or newer (`node --version`). There is no build step, and no account or key is needed for this local version.
+
+**1. Get the code and install it.**
 ```
+git clone https://github.com/MINTU296/ndr-rescue.git
+cd ndr-rescue
 npm install
-npm run mock-tms                                  # terminal 1: a fake TMS that fails on purpose
 ```
-Then copy `.env.example` to `.env`, set `TMS_BASE_URL=http://127.0.0.1:8090`, `TMS_API_KEY=demo`, and `OPS_PASSWORD`, and:
-```
-npm run dev                                       # terminal 2: http://localhost:8080/ops
-```
-For the real sandbox, leave `TMS_BASE_URL` alone and create a key with `POST /v1/sandbox/tenants`. The first sync of 2,000 events takes about two minutes because of the TMS rate limit.
 
-The agent messages nobody until you turn on automatic outreach on the console's "Not contacted" page. `AUTO_OUTREACH` only sets the starting value.
-
-## The two screens
-**Desk console, `/ops`**
-- **Chats:** the ones that need a person come first, longest wait on top, with the customer's latest message. The waiting time stops when the desk replies and starts again with the customer's next message. Search by name, AWB or phone number (its last digits are enough), or show only the chats you took over. Open one to read it, take over, or fix it: book a delivery, correct the address (with a pincode check), send a payment link, return the order, or opt the customer out (this cannot be undone, the TMS has no call for it). Once phone calls are set up, the desk can also call the customer from here. Each fix goes through the same safe write-back as the agent. If somebody has booked another slot in the TMS meanwhile, the console shows that slot and asks before replacing it.
-- **Alerts:** a new customer waiting for a person gives a sound and a notice, which you can turn off.
-- **Several people:** sign in with a name. A chat shows who has it, nobody else can write in it without taking it over first, and the timeline says who did what. A chat you took over stays yours, also after you book a delivery in it, until you give it back. Signing out ends the session on the server.
-- **History:** what the TMS recorded for a parcel next to what happened in this console, for every parcel, also those without a chat.
-- **Not contacted:** every failed parcel without a chat, with search and filters, and the ones the agent skipped, with the reason (already booked, returned or opted out in the TMS). Starting a chat in quiet hours asks first.
-- **Performance:** rescues, speed of first contact against the 30-minute promise (parcels still waiting count as late), reply rate, time to resolve, cost per rescue and return freight avoided, split by reason, brand and language. A rescued parcel that fails again no longer counts as rescued.
-- **Brand rules:** tone, languages and allowed actions for each brand. The agent does not offer what a brand does not allow, not even as a tap reply.
-- Phone numbers are hidden until someone asks, and each look is written to the timeline. `/api/ops/export.csv` has no phones or addresses.
-
-**Customer chat, `/c/<token>`:** works on a phone in all four languages. Tap replies cover the usual answers and are sent as ordinary text, so typing works the same way.
-
-## How it works
+**2. Start the fake TMS** and leave it running. It has five failed deliveries, and it fails on purpose now and then.
 ```
-TMS --poll / webhook--> orchestrator --> agent <--> customer chat (/c/<token>)
- ^                          |              |
- |                       reminders,        +--> LLM (optional, masked text, labels only)
- |                       phone call        |
- +---- write-back <---------+--------------+
-        keys, retries, outbox              +--> timeline --> ops console (/ops)
+npm run mock-tms
 ```
+
+**3. Make your settings file.** In a second terminal, in the same folder, copy `.env.example` to `.env` (in the Windows Command Prompt, write `copy` instead of `cp`):
+```
+cp .env.example .env
+```
+Open `.env` and set these four lines. Choose the last two yourself:
+```
+TMS_BASE_URL=http://127.0.0.1:8090
+TMS_API_KEY=demo
+OPS_PASSWORD=<the password you want to sign in with>
+APP_SECRET=<any long random text>
+```
+
+**4. Start the app.**
+```
+npm run dev
+```
+
+**5. Open http://localhost:8080/ops** and [log in](#log-in).
+
+The agent messages nobody until you start a chat or turn on automatic outreach.
+
+| Optional | What to do |
+|---|---|
+| AI model for unclear messages | Set `ANTHROPIC_API_KEY`. Without it the agent runs on local rules only |
+| Dellivery's real sandbox instead of the fake TMS | Leave `TMS_BASE_URL` as it is in `.env.example`, and create a key with `POST /v1/sandbox/tenants`. The first sync of 2,000 events takes about two minutes because of the TMS rate limit |
+| Phone calls in the browser | See [Phone calls](#phone-calls) |
+
+Every setting is explained in `.env.example`. After a change in `.env`, stop the app with Ctrl+C and start it again.
+
+## Log in
+<img src="docs/images/sign-in.png" width="380" alt="The sign-in page with a name and a password field">
+
+1. Open `/ops`: http://localhost:8080/ops on your computer, or `https://<your-app>/ops` once it is deployed.
+2. **Your name:** there are no user names to look up. Type your own name; the others on the desk see it on the chats you take.
+3. **Password:** the value of `OPS_PASSWORD`. Everyone on the desk uses the same one.
+
+| Where the app runs | Where the password is |
+|---|---|
+| Your computer | `OPS_PASSWORD` in `.env`. If that line is empty, the app makes one up at each start and prints it once in the terminal |
+| Render | Made by Render. Open the service, then Environment, and reveal `OPS_PASSWORD` |
+
+Never put the password in this repo. Send it to judges or colleagues privately.
+
+- **"Wrong password."** Check `OPS_PASSWORD`, and restart the app if you have just changed it. A new password signs everybody out.
+- **"Too many attempts."** Wait a minute. Ten wrong tries a minute are allowed.
+- You stay signed in for a day. **Sign out** is at the bottom left.
+- Customers never log in. They only open their chat link.
+
+## How to use it
+Go through it once with the fake TMS, in this order.
+
+### 1. Contact customers
+Open **Not contacted**. It lists every failed parcel without a chat.
+
+![The page Not contacted, with a Start chat button on every row](docs/images/not-contacted.png)
+
+- **Start chat** contacts one customer. At night, in quiet hours (21:00 to 9:00), it asks first.
+- **Turn on automatic outreach** lets the agent contact everyone in the list, newest failure first, but not in quiet hours. With the real sandbox that is up to 2,000 chats. `AUTO_OUTREACH` in `.env` only sets the starting value; after that this button decides.
+- Parcels that are already booked, returned or opted out in the TMS are skipped, with the reason.
+- **History** shows what the TMS recorded for a parcel next to what happened in this console.
+
+### 2. Be the customer
+In **Chats**, open the chat (it is under "With agent") and press **Open** next to "Chat" on the right. This is the page the customer sees, `/c/<token>`. **Copy link** gives you the address, for a phone or a second browser.
+
+| Hinglish: how to pay | The agent asks before it saves | Tamil: a new address |
+|---|---|---|
+| <img src="docs/images/customer-start.png" width="250" alt="First message in Hinglish with two tap replies"> | <img src="docs/images/customer-confirm.png" width="250" alt="Summary of the online payment with Yes and No buttons"> | <img src="docs/images/customer-tamil.png" width="250" alt="Tamil chat with a corrected address to confirm"> |
+
+Type like a customer, or use the tap replies. Things to try:
+
+| Write | What happens |
+|---|---|
+| `kal shaam bhej do`, then `haan` | Books tomorrow evening |
+| `tomorrow`, then `morning`, then `no, evening`, then `yes` | The change of mind counts; nothing is saved before the yes |
+| `Flat 302, Shanti Apartments, 12th Main, near SBI ATM, 560038`, then `yes` | Corrects the address, then asks for a day |
+| `can I pay online?`, then `yes` | Sends a payment link instead of cash |
+| `cancel it, I don't want it`, then `yes` | Returns the order to the seller |
+| `can I talk to a person?` | The chat goes to the desk, under "Needs you" |
+| `give me 10% off` | Refuses politely and carries on |
+| `STOP` | No more messages, on this phone number. This cannot be undone |
+
+### 3. Help the customers who need a person
+**Chats** opens with **Needs you**: the customers waiting for a person, longest wait on top. The other views are **With agent**, **Finished** and **All**. Search by name, AWB or phone number (its last digits are enough).
+
+Press **Take over** to write to the customer yourself. The agent stays silent until you press **Give back to agent**.
+
+![A chat after Take over, with the form to book a delivery open](docs/images/take-over.png)
+
+- **Fix it yourself**, on the right, saves straight to the TMS and tells the customer: book a delivery, correct the address (with a pincode check), switch to online payment, return the order, or stop all messages (this cannot be undone, the TMS has no call for it). You can use it without taking over. Each fix goes through the same safe write-back as the agent. If somebody has booked another slot in the TMS meanwhile, the console shows that slot and asks before replacing it.
+- **Several people:** a chat shows who has it, and nobody else can write in it without taking it over first. A chat you took over stays yours, also after you book a delivery in it, until you give it back. "Only chats I took over" shows yours.
+- **Waiting time** stops when the desk replies and starts again with the customer's next message.
+- **Alerts:** a new customer waiting for a person gives a sound and a notice. You can turn that off at the bottom left.
+- **Show number:** phone numbers are hidden until someone asks, and each look is written to the timeline.
+- **Call the customer** works once [phone calls](#phone-calls) are set up.
+
+### 4. Check what happened
+The **Timeline** at the bottom right of a chat lists every step and who did it. **See what the TMS recorded** puts the TMS next to it:
+
+![History of one parcel: the TMS entries on top, the console's own steps below](docs/images/history.png)
+
+### 5. Watch the results
+**Performance** shows rescues, speed of first contact against the 30-minute promise (parcels still waiting count as late), reply rate, time to resolve, cost per rescue and return freight avoided, split by reason, brand and language. A rescued parcel that fails again no longer counts as rescued.
+
+![The Performance page with the pilot targets](docs/images/performance.png)
+
+*The cost is ₹0.00 here because the pictures were taken without the AI model. Measured costs are under [Cost per rescue](#cost-per-rescue).*
+
+### 6. Set the rules for each brand
+**Brand rules** sets the tone, the languages and what the agent may do. The agent does not offer what a brand does not allow, not even as a tap reply. A change counts from its next message.
+
+![The Brand rules page with tone, languages and allowed actions for each brand](docs/images/brand-rules.png)
+
+### 7. Export
+**Download as CSV** in Chats, under "Filters", gives the chats without phones or addresses.
+
+## Architecture
+One Node server with one SQLite file (the large box). The browsers, the phone service, the AI model and the TMS are outside. The TMS can also send a webhook to the web routes; it is only a hint, and the app then reads the failure again itself.
+
+```mermaid
+%%{init: {"flowchart": {"nodeSpacing": 28, "rankSpacing": 32, "padding": 10, "wrappingWidth": 300}}}%%
+flowchart TB
+  CU["<b>Customer</b><br/>chat page"]
+  DESK["<b>NDR desk</b><br/>console /ops"]
+  TW["<b>Twilio</b><br/>optional"]
+  TMS["<b>Dellivery TMS</b>"]
+  LLM["<b>Claude Sonnet 5.6</b><br/>optional"]
+
+  subgraph APP[" "]
+    HTTP["<b>Web routes</b><br/>src/http"]
+    VOICE["<b>Phone calls</b><br/>src/voice"]
+    ORCH["<b>Orchestrator</b><br/>polls, contacts, reminds"]
+    ENG["<b>Conversation engine</b><br/>src/agent/engine.ts"]
+    NLU["<b>Understanding</b><br/>src/nlu"]
+    TPL["<b>Fixed replies</b><br/>templates.ts"]
+    DB[("<b>SQLite</b>")]
+    WB["<b>Safe write-back</b><br/>keys and outbox"]
+    TC["<b>TMS client</b><br/>src/tms"]
+  end
+
+  CU <--> HTTP
+  DESK <--> HTTP
+  TW <--> VOICE
+  HTTP --> ENG
+  VOICE --> ENG
+  ORCH --> ENG
+  ORCH --> TC
+  ENG --> NLU
+  ENG --> TPL
+  ENG --> DB
+  ENG --> WB
+  WB --> TC
+  NLU -. "masked text" .-> LLM
+  TC <--> TMS
+```
+
 | Part | Where |
 |---|---|
-| TMS client: retries, rate limit, pagination | `src/tms/` |
-| Idempotent write-back and outbox | `src/agent/writeback.ts` |
+| Start-up, and picking up unanswered messages after a crash | `src/server.ts` |
+| Polling, outreach, reminders | `src/orchestrator.ts` |
 | Conversation logic | `src/agent/engine.ts` |
 | Every sentence the agent can say | `src/agent/templates.ts` |
-| Understanding: dates, addresses, intents, LLM | `src/nlu/` |
+| Idempotent write-back and outbox | `src/agent/writeback.ts` |
+| Understanding: dates, addresses, intents, masking, LLM | `src/nlu/` |
+| TMS client: retries, rate limit, pagination | `src/tms/` |
 | Phone calls: steps, spoken lines, Twilio | `src/voice/` |
-| Polling, outreach, reminders | `src/orchestrator.ts` |
-| HTTP, test hooks, console API | `src/http/` |
+| HTTP, test hooks, console API, metrics | `src/http/` |
+| Console and customer chat pages | `public/` |
+| Tone, languages and allowed actions per brand | `config/brands.json` |
+| Fake TMS and pretend phone | `mock/` |
+| Tests, and scored conversations | `test/`, `eval/` |
 
-**No double bookings.** The write and its idempotency key are saved the moment the customer confirms, before anything is sent. A lost response is retried with the same key. If the TMS stays down, the write waits in an outbox and the customer is told once it is saved. If the customer changes their mind meanwhile, only the last decision is sent, and the customer is told about that one only. A customer can change a booked slot four times, then a person takes over. A booking confirmed before STOP is still saved, without another message. After 6 hours without an answer the desk takes over and is told to check the TMS. A slot is not booked if its time has passed or the new address was refused. Before every write the agent reads the shipment, so it never overwrites the desk and never changes an order that is already going back. The desk itself can replace a booking, but only the exact one it was shown.
+What the database keeps:
+
+```mermaid
+erDiagram
+  tenants ||--o{ shipments : "has failed parcels"
+  tenants ||--o{ opt_outs : "must not contact"
+  shipments ||--o{ conversations : "is discussed in"
+  shipments ||--o{ events : "timeline"
+  conversations ||--o{ messages : "contains"
+  conversations ||--o{ calls : "is phoned about"
+  conversations ||--o{ writes : "decides"
+  tenants {
+    text key_hash PK
+    text key_enc "TMS key, encrypted"
+  }
+  shipments {
+    text awb PK
+    text reason "why it failed"
+    text outreach "pending, contacted, skipped, suppressed"
+  }
+  conversations {
+    text id PK
+    text token "customer's link"
+    text status
+    text state "draft and last question"
+    text needs_ops "why a person is needed"
+  }
+  messages {
+    int id PK
+    text role "customer, agent, ops"
+    int handled "0 until answered"
+  }
+  writes {
+    int id PK
+    text action "slot, address, payment, return, opt-out"
+    text idem_key "same for every retry"
+    text status "pending, done, rejected, replaced"
+    int told "0 until the chat knows"
+  }
+  calls {
+    text id PK
+    text step
+    text result
+  }
+  events {
+    int id PK
+    text type
+    text detail
+  }
+  opt_outs {
+    text phone_hash PK
+  }
+```
+
+Three more tables stand alone: `brand_config`, `sessions` and `settings`.
+
+## Workflows
+
+### From a failed delivery to a new one
+```mermaid
+sequenceDiagram
+  autonumber
+  participant T as TMS
+  participant A as Agent
+  participant C as Customer
+  participant D as NDR desk
+  T->>A: Failed delivery (read every 60 seconds, or webhook)
+  A->>T: Read the shipment
+  Note over A: Stop here if the customer opted out,<br/>or the parcel is booked or going back
+  A->>C: What went wrong, and what would you like?
+  C->>A: "kal shaam bhej do"
+  A->>C: Friday, 25 Dec, evening. Is this correct?
+  C->>A: "haan"
+  A->>A: Save the decision and its key
+  A->>T: Read the shipment again
+  A->>T: Book the slot, with the key
+  alt the TMS saves it
+    T-->>A: Saved
+    A->>C: Your delivery is booked
+  else the TMS is slow or down
+    A->>C: Noted, I will message you once it is confirmed
+    A->>T: Try again from the outbox, same key
+    T-->>A: Saved
+    A->>C: Your delivery is booked
+  end
+  opt at any point, when a person is needed
+    A->>D: The chat moves to "Needs you", with the reason
+    D->>C: Takes over and writes, or books it directly
+  end
+```
+
+A new slot takes four TMS calls: read the failure, read the shipment twice, and book.
+
+### What happens to one customer message
+```mermaid
+%%{init: {"flowchart": {"nodeSpacing": 28, "rankSpacing": 32, "padding": 10, "wrappingWidth": 300}}}%%
+flowchart TD
+  M["Message saved as <i>not answered</i>"] --> S{{"Does it say STOP?"}}
+  S -- yes --> OPT["Opt out in the TMS, no more messages"]
+  S -- no --> H{{"Has the desk taken over?"}}
+  H -- yes --> Q["Agent stays silent"]
+  H -- no --> R["Local rules find the address, day,<br/>time, wish, yes or no"]
+  R --> K{{"Are the rules sure?"}}
+  K -- no --> L["Hide personal data,<br/>then Claude labels the rest"]
+  K -- yes --> P{{"Is a person needed?"}}
+  L --> P
+  P -- yes --> OPS["To the desk, with the reason"]
+  P -- no --> ADD["Answer questions, note what is new"]
+  ADD --> Y{{"A yes to the summary, nothing changed?"}}
+  Y -- yes --> W["Safe write-back to the TMS"]
+  Y -- no --> F{{"Is something missing or impossible?"}}
+  F -- yes --> ASK["Ask one question"]
+  F -- no --> SUM["Show the summary, ask for a yes"]
+```
+
+The agent books, changes and returns nothing without a yes to a summary. Only STOP works at once.
+
+### Saving safely in the TMS
+```mermaid
+%%{init: {"flowchart": {"nodeSpacing": 28, "rankSpacing": 32, "padding": 10, "wrappingWidth": 300}}}%%
+flowchart TD
+  A["Customer says yes,<br/>or the desk presses a button"] --> B["Save the decision and its key<br/>before anything is sent"]
+  B --> C{{"Is there a newer decision?"}}
+  C -- yes --> X["Drop this one"]
+  C -- no --> E{{"Read the shipment:<br/>what does the TMS have?"}}
+  E -- "exactly this" --> OK["Done, tell the customer"]
+  E -- "not booked yet" --> G["Send it, always with the same key"]
+  E -- "somebody else's<br/>booking or a return" --> DESK["To the desk,<br/>nothing overwritten"]
+  G -- saved --> OK
+  G -- refused --> DESK
+  G -- "no answer" --> J{{"12 seconds over?"}}
+  J -- "no" --> G
+  J -- yes --> N["Tell the customer: noted.<br/>Outbox tries every 30 seconds"]
+  N -- "next try" --> C
+  N -- "6 hours over" --> DESK
+```
+
+### When the customer does not answer
+```mermaid
+%%{init: {"flowchart": {"nodeSpacing": 28, "rankSpacing": 32, "padding": 10, "wrappingWidth": 300}}}%%
+flowchart TD
+  F["First message"] -- "45 minutes" --> R["One reminder"]
+  R -- "45 minutes" --> Q{{"Automatic calls on? (AUTO_CALLS)"}}
+  Q -- "no, the default" --> D["NDR desk"]
+  Q -- yes --> C["One phone call"]
+  D -- "Call the customer" --> C
+  C -- "3, or no answer" --> D
+  C -- "1, then confirm" --> B["Delivery booked"]
+  C -- "2, then confirm" --> RT["Order returned"]
+  C -- "9" --> O["Opted out"]
+```
+
+Reminders and automatic calls wait during quiet hours. If the customer answers at any point, the chat simply goes on.
+
+### The states of a chat
+```mermaid
+stateDiagram-v2
+  state "With agent" as active
+  state "Saving to TMS" as waiting
+  state "Needs you" as needs
+  state "With the desk" as human
+  state "Resolved" as resolved
+  state "Opted out" as out
+  state "Closed" as closed
+  [*] --> active: first message
+  active --> waiting: TMS is slow
+  waiting --> resolved: outbox saved it
+  waiting --> needs: refused
+  active --> resolved: saved in the TMS
+  active --> needs: person needed
+  needs --> resolved: agent books it after all
+  needs --> human: Take over
+  human --> active: Give back
+  human --> resolved: Give back, if booked
+  resolved --> needs: asks for a person
+  active --> closed: abuse, or failed again
+  closed --> active: useful reply
+  active --> out: STOP
+```
+
+| In the console | In the code | Meaning |
+|---|---|---|
+| With agent | `active` | The agent is talking to the customer, or waiting for an answer |
+| Saving to TMS | `waiting_tms` | Confirmed by the customer, the TMS has not answered yet. If the customer changes the plan now, the chat goes back to "With agent" |
+| Needs you | `needs_ops` | A person is needed: the customer asked for one, never answered, or the TMS refused something or did not answer for 6 hours. The agent still helps until somebody takes over |
+| With the desk | `human` | Somebody took over; the agent is silent |
+| Resolved | `resolved` | A delivery or a return is saved. A customer who wants another slot stays here until the new one is confirmed |
+| Opted out | `opted_out` | STOP. It works in every state, and nobody can write to this customer again |
+| Closed | `closed` | Ended politely after abuse, or replaced by a new chat because the parcel failed again |
+
+The desk can take over any chat except one that has opted out.
+
+## Safety rules
+**No double bookings.** The write and its idempotency key are saved the moment the customer confirms, before anything is sent. A lost response is retried with the same key. If the TMS stays down, the write waits in an outbox and the customer is told once it is saved. If the customer changes their mind meanwhile, only the last decision is sent, and the customer is told about that one only. A customer can change a booked slot four times, then a person takes over. A booking confirmed before STOP is still saved, without another message. After 6 hours without an answer the desk takes over and is told to check the TMS. A slot is not booked if its time has passed or the new address was refused. Before every write except an opt-out the agent reads the shipment, so it never overwrites the desk and never changes an order that is already going back. The desk itself can replace a booking, but only the exact one it was shown.
 
 **Survives a crash.** Each customer message is saved as "not answered" until its reply is saved, and each write as "not told" until the chat knows the result. After a restart both are picked up again, without a second booking or a second message.
 
@@ -81,10 +421,18 @@ An automated voice calls once, in English, Hindi or Tamil (Hinglish customers he
 - **What Twilio gets:** the phone number and the spoken words, which name the brand but no customer, item, amount or address. Requests that Twilio did not sign are refused.
 
 **Try it without an account.** The phone is a page in your browser that rings, shows the words, reads them aloud if the browser has the voice, and takes your keys.
-```
-npm run mock-phone                                # prints the lines for .env, then open http://127.0.0.1:8091
-```
-Put those lines in `.env`, restart the app, open a chat in `/ops` and press "Call the customer".
+1. Start the pretend phone in a third terminal and leave it running:
+   ```
+   npm run mock-phone
+   ```
+2. It prints six lines. Put them in `.env` in place of the empty ones with the same names, and restart the app.
+3. Open http://127.0.0.1:8091. This page is the phone.
+4. In `/ops`, open a chat that is not finished, press **Call the customer**, then **Call now**.
+5. On the phone page press **Pick up**, then the keys. The booking shows in the chat and in its timeline.
+
+| It rings | The call, here in Hindi |
+|---|---|
+| <img src="docs/images/phone-ringing.png" width="250" alt="The pretend phone ringing, with Pick up and Do not answer"> | <img src="docs/images/phone-answered.png" width="250" alt="The pretend phone during a call, with the spoken words and the keypad"> |
 
 **Ring a real phone.**
 1. Create a Twilio account, get a voice number there, and allow calls to India in its geographic permissions.
@@ -159,7 +507,7 @@ The default is Claude Sonnet 5.6 at medium effort; change it with `LLM_MODEL` an
 1. Push this repo to GitHub.
 2. In Render: New, Blueprint, pick the repo. It asks for `TMS_API_KEY` and `ANTHROPIC_API_KEY`.
 3. When it is live, open `/healthz`. It should show `"eval_hooks":true` and `"llm":true`.
-4. Copy `OPS_PASSWORD` from the service's environment settings and sign in at `/ops`.
+4. Copy `OPS_PASSWORD` from the service's environment settings and sign in at `/ops`, as under [Log in](#log-in).
 5. Play six customers through it: `APP_URL=https://<your-app> npm run smoke`. This creates a sandbox key of its own.
 
 The `Dockerfile` runs anywhere. It takes over a disk that belongs to root, then runs the app as an ordinary user. Mount a disk at `/data` to keep the chats.
