@@ -414,6 +414,22 @@ test('"I do not know" is not a no, and the language someone does not want is not
   L('hindi me bolo', 'hi');
   L('english theriyathu, tamil la pesunga', 'ta');
 });
+test('Hinglish made mostly of English words is still Hinglish, and plain English stays English', async () => {
+  const L = (t: string, l: string) => assert.equal(understandRules(t, NOW).lang, l, t);
+  for (const t of [
+    '50% discount do warna return',
+    'refund do warna cancel',
+    'discount do nahi to return',
+    'return krdo',
+    'cancel kardo',
+    'return kr do',
+    'online pay karwa do',
+  ])
+    L(t, 'hinglish');
+  for (const t of ['return it', 'cancel my order', 'i want to return to ghar', 'send to KR Puram', 'pay online please', 'what do i pay']) L(t, 'en');
+  const c = await chat({ language: 'hinglish', reason_code: 'CUSTOMER_REFUSED' }, '50% discount do warna return');
+  assert.equal(c.c.lang, 'hinglish');
+});
 test('addresses: corrections, complaints about the landmark, and everything in one breath', () => {
   const S = (line1: string, said: string, want: string | null) => assert.equal(swapInAddress(line1, said), want, said);
   S('Plot 88, MG Road', 'no wait, plot 86 not 88', 'Plot 86, MG Road');

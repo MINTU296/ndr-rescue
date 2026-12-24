@@ -150,6 +150,21 @@ const HINGLISH = words(
     'kijiye',
     'dijiye',
     'bhejiye',
+    'warna',
+    'varna',
+    'kardo',
+    'krdo',
+    'kr do',
+    'karwa',
+    'karwao',
+    'karwana',
+    'karwado',
+    'karva',
+    'karvao',
+    'de do',
+    'dedo',
+    'bhejdo',
+    'chahie',
   ],
   'gu',
 );
@@ -243,6 +258,9 @@ const ENGLISH = words(
   'gu',
 );
 
+/** English words Hinglish uses too ("to" is also "toh"), so they do not outvote a Hindi word: "discount do warna return". */
+const BORROWED = words(['return', 'cancel', 'pay', 'to'], 'gu');
+
 /** Language of this message, or null when it is too short or neutral to tell ("ok", "STOP", "560038"). */
 export function detectLang(raw: string): Lang | null {
   const t = norm(raw);
@@ -255,7 +273,7 @@ export function detectLang(raw: string): Lang | null {
     hin = count(HINGLISH),
     en = count(ENGLISH);
   if (ta > 0 && ta >= hin) return 'ta';
-  if (hin > 0 && (hin >= 2 || hin >= en)) return 'hinglish';
+  if (hin > 0 && (hin >= 2 || hin >= en - count(BORROWED))) return 'hinglish';
   if (en > 0) return 'en';
   return null;
 }
