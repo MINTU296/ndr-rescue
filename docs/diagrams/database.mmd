@@ -1,0 +1,49 @@
+erDiagram
+  tenants ||--o{ shipments : "has failed parcels"
+  tenants ||--o{ opt_outs : "must not contact"
+  shipments ||--o{ conversations : "is discussed in"
+  shipments ||--o{ events : "timeline"
+  conversations ||--o{ messages : "contains"
+  conversations ||--o{ calls : "is phoned about"
+  conversations ||--o{ writes : "decides"
+  tenants {
+    text key_hash PK
+    text key_enc "TMS key, encrypted"
+  }
+  shipments {
+    text awb PK
+    text reason "why it failed"
+    text outreach "pending, contacted, skipped, suppressed"
+  }
+  conversations {
+    text id PK
+    text token "customer's link"
+    text status
+    text state "draft and last question"
+    text needs_ops "why a person is needed"
+  }
+  messages {
+    int id PK
+    text role "customer, agent, ops"
+    int handled "0 until answered"
+  }
+  writes {
+    int id PK
+    text action "slot, address, payment, return, opt-out"
+    text idem_key "same for every retry"
+    text status "pending, done, rejected, replaced"
+    int told "0 until the chat knows"
+  }
+  calls {
+    text id PK
+    text step
+    text result
+  }
+  events {
+    int id PK
+    text type
+    text detail
+  }
+  opt_outs {
+    text phone_hash PK
+  }

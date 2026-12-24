@@ -11,7 +11,7 @@ There is no real WhatsApp behind it. The chat page stands in for it, so in a dem
 - **Set up and use:** [Quick start](#quick-start) · [Log in](#log-in) · [How to use it](#how-to-use-it) · [Phone calls](#phone-calls) · [Deploy](#deploy)
 - **How it is built:** [Architecture](#architecture) · [Workflows](#workflows) · [Safety rules](#safety-rules) · [Test hooks](#test-hooks)
 - **Results:** [Tests and accuracy](#tests-and-accuracy) · [Cost per rescue](#cost-per-rescue) · [Requirements covered](#requirements-covered) · [Known limits](#known-limits)
-- **More:** [More diagrams](docs/architecture.md) · [Discovery note](docs/discovery.md) · [Walkthrough prep](docs/walkthrough.md)
+- **More:** [Discovery note](docs/discovery.md) · [Walkthrough prep](docs/walkthrough.md)
 
 ## Quick start
 You need [Node](https://nodejs.org) 24 or newer (`node --version`). There is no build step, and no account or key is needed for this local version.
@@ -146,44 +146,9 @@ The **Timeline** at the bottom right of a chat lists every step and who did it. 
 ## Architecture
 One Node server with one SQLite file (the large box). The browsers, the phone service, the AI model and the TMS are outside. The TMS can also send a webhook to the web routes; it is only a hint, and the app then reads the failure again itself.
 
-```mermaid
-%%{init: {"flowchart": {"nodeSpacing": 28, "rankSpacing": 32, "padding": 10, "wrappingWidth": 300}}}%%
-flowchart TB
-  CU["<b>Customer</b><br/>chat page"]
-  DESK["<b>NDR desk</b><br/>console /ops"]
-  TW["<b>Twilio</b><br/>optional"]
-  TMS["<b>Dellivery TMS</b>"]
-  LLM["<b>Claude Sonnet 5.6</b><br/>optional"]
+![Architecture: browsers and phone service on top, the app in the middle, the AI model and the TMS below](docs/images/diagram-architecture.png)
 
-  subgraph APP[" "]
-    HTTP["<b>Web routes</b><br/>src/http"]
-    VOICE["<b>Phone calls</b><br/>src/voice"]
-    ORCH["<b>Orchestrator</b><br/>polls, contacts, reminds"]
-    ENG["<b>Conversation engine</b><br/>src/agent/engine.ts"]
-    NLU["<b>Understanding</b><br/>src/nlu"]
-    TPL["<b>Fixed replies</b><br/>templates.ts"]
-    DB[("<b>SQLite</b>")]
-    WB["<b>Safe write-back</b><br/>keys and outbox"]
-    TC["<b>TMS client</b><br/>src/tms"]
-  end
-
-  CU <--> HTTP
-  DESK <--> HTTP
-  TW <--> VOICE
-  HTTP --> ENG
-  VOICE --> ENG
-  ORCH --> ENG
-  ORCH --> TC
-  ENG --> NLU
-  ENG --> TPL
-  ENG --> DB
-  ENG --> WB
-  WB --> TC
-  NLU -. "masked text" .-> LLM
-  TC <--> TMS
-```
-
-[The same diagram as a picture](docs/images/diagram-architecture.png), if it does not load.
+<sub>[Mermaid source](docs/diagrams/architecture.mmd)</sub>
 
 | Part | Where |
 |---|---|
@@ -201,73 +166,46 @@ flowchart TB
 | Fake TMS and pretend phone | `mock/` |
 | Tests, and scored conversations | `test/`, `eval/` |
 
+### What the database keeps
+
+![The eight main database tables and how they are linked](docs/images/diagram-database.png)
+
+<sub>[Mermaid source](docs/diagrams/database.mmd)</sub>
+
+Three more tables stand alone: `brand_config`, `sessions` and `settings`.
+
 ## Workflows
-Four more diagrams are in [docs/architecture.md](docs/architecture.md): [one customer message, step by step](docs/architecture.md#what-happens-to-one-customer-message), [saving safely in the TMS](docs/architecture.md#saving-safely-in-the-tms), [when the customer does not answer](docs/architecture.md#when-the-customer-does-not-answer) and [the database](docs/architecture.md#what-the-database-keeps).
 
 ### From a failed delivery to a new one
-```mermaid
-sequenceDiagram
-  autonumber
-  participant T as TMS
-  participant A as Agent
-  participant C as Customer
-  participant D as NDR desk
-  T->>A: Failed delivery (read every 60 seconds, or webhook)
-  A->>T: Read the shipment
-  Note over A: Stop here if the customer opted out,<br/>or the parcel is booked or going back
-  A->>C: What went wrong, and what would you like?
-  C->>A: "kal shaam bhej do"
-  A->>C: Friday, 25 Dec, evening. Is this correct?
-  C->>A: "haan"
-  A->>A: Save the decision and its key
-  A->>T: Read the shipment again
-  A->>T: Book the slot, with the key
-  alt the TMS saves it
-    T-->>A: Saved
-    A->>C: Your delivery is booked
-  else the TMS is slow or down
-    A->>C: Noted, I will message you once it is confirmed
-    A->>T: Try again from the outbox, same key
-    T-->>A: Saved
-    A->>C: Your delivery is booked
-  end
-  opt at any point, when a person is needed
-    A->>D: The chat moves to "Needs you", with the reason
-    D->>C: Takes over and writes, or books it directly
-  end
-```
+![Sequence from the failed delivery to the new booking, between TMS, agent, customer and desk](docs/images/diagram-rescue.png)
 
-[The same diagram as a picture](docs/images/diagram-rescue.png), if it does not load.
+<sub>[Mermaid source](docs/diagrams/rescue.mmd)</sub>
 
 A new slot takes four TMS calls: read the failure, read the shipment twice, and book.
 
-### The states of a chat
-```mermaid
-stateDiagram-v2
-  state "With agent" as active
-  state "Saving to TMS" as waiting
-  state "Needs you" as needs
-  state "With the desk" as human
-  state "Resolved" as resolved
-  state "Opted out" as out
-  state "Closed" as closed
-  [*] --> active: first message
-  active --> waiting: TMS is slow
-  waiting --> resolved: outbox saved it
-  waiting --> needs: refused
-  active --> resolved: saved in the TMS
-  active --> needs: person needed
-  needs --> resolved: agent books it after all
-  needs --> human: Take over
-  human --> active: Give back
-  human --> resolved: Give back, if booked
-  resolved --> needs: asks for a person
-  active --> closed: abuse, or failed again
-  closed --> active: useful reply
-  active --> out: STOP
-```
+### What happens to one customer message
+![Flowchart of what the agent does with one customer message](docs/images/diagram-message.png)
 
-[The same diagram as a picture](docs/images/diagram-states.png), if it does not load.
+<sub>[Mermaid source](docs/diagrams/message.mmd)</sub>
+
+The agent books, changes and returns nothing without a yes to a summary. Only STOP works at once.
+
+### Saving safely in the TMS
+![Flowchart of a safe write to the TMS with key, retries and outbox](docs/images/diagram-saving.png)
+
+<sub>[Mermaid source](docs/diagrams/saving.mmd)</sub>
+
+### When the customer does not answer
+<img src="docs/images/diagram-no-answer.png" width="500" alt="Flowchart from the first message over reminder and phone call to the desk">
+
+<sub>[Mermaid source](docs/diagrams/no-answer.mmd)</sub>
+
+Reminders and automatic calls wait during quiet hours. If the customer answers at any point, the chat simply goes on.
+
+### The states of a chat
+![The seven states of a chat and what moves it from one to the next](docs/images/diagram-states.png)
+
+<sub>[Mermaid source](docs/diagrams/states.mmd)</sub>
 
 | In the console | In the code | Meaning |
 |---|---|---|

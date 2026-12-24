@@ -1,0 +1,11 @@
+%%{init: {"flowchart": {"nodeSpacing": 28, "rankSpacing": 32, "padding": 10, "wrappingWidth": 300}}}%%
+flowchart TD
+  F["First message"] -- "45 minutes" --> R["One reminder"]
+  R -- "45 minutes" --> Q{{"Automatic calls on? (AUTO_CALLS)"}}
+  Q -- "no, the default" --> D["NDR desk"]
+  Q -- yes --> C["One phone call"]
+  D -- "Call the customer" --> C
+  C -- "3, or no answer" --> D
+  C -- "1, then confirm" --> B["Delivery booked"]
+  C -- "2, then confirm" --> RT["Order returned"]
+  C -- "9" --> O["Opted out"]

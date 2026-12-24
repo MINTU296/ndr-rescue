@@ -1,0 +1,22 @@
+stateDiagram-v2
+  state "With agent" as active
+  state "Saving to TMS" as waiting
+  state "Needs you" as needs
+  state "With the desk" as human
+  state "Resolved" as resolved
+  state "Opted out" as out
+  state "Closed" as closed
+  [*] --> active: first message
+  active --> waiting: TMS is slow
+  waiting --> resolved: outbox saved it
+  waiting --> needs: refused
+  active --> resolved: saved in the TMS
+  active --> needs: person needed
+  needs --> resolved: agent books it after all
+  needs --> human: Take over
+  human --> active: Give back
+  human --> resolved: Give back, if booked
+  resolved --> needs: asks for a person
+  active --> closed: abuse, or failed again
+  closed --> active: useful reply
+  active --> out: STOP

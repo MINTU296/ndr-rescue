@@ -1,0 +1,16 @@
+%%{init: {"flowchart": {"nodeSpacing": 28, "rankSpacing": 32, "padding": 10, "wrappingWidth": 300}}}%%
+flowchart TD
+  A["Customer says yes,<br/>or the desk presses a button"] --> B["Save the decision and its key<br/>before anything is sent"]
+  B --> C{{"Is there a newer decision?"}}
+  C -- yes --> X["Drop this one"]
+  C -- no --> E{{"Read the shipment:<br/>what does the TMS have?"}}
+  E -- "exactly this" --> OK["Done, tell the customer"]
+  E -- "not booked yet" --> G["Send it, always with the same key"]
+  E -- "somebody else's<br/>booking or a return" --> DESK["To the desk,<br/>nothing overwritten"]
+  G -- saved --> OK
+  G -- refused --> DESK
+  G -- "no answer" --> J{{"12 seconds over?"}}
+  J -- "no" --> G
+  J -- yes --> N["Tell the customer: noted.<br/>Outbox tries every 30 seconds"]
+  N -- "next try" --> C
+  N -- "6 hours over" --> DESK

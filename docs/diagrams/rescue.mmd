@@ -1,0 +1,29 @@
+sequenceDiagram
+  autonumber
+  participant T as TMS
+  participant A as Agent
+  participant C as Customer
+  participant D as NDR desk
+  T->>A: Failed delivery (read every 60 seconds, or webhook)
+  A->>T: Read the shipment
+  Note over A: Stop here if the customer opted out,<br/>or the parcel is booked or going back
+  A->>C: What went wrong, and what would you like?
+  C->>A: "kal shaam bhej do"
+  A->>C: Friday, 25 Dec, evening. Is this correct?
+  C->>A: "haan"
+  A->>A: Save the decision and its key
+  A->>T: Read the shipment again
+  A->>T: Book the slot, with the key
+  alt the TMS saves it
+    T-->>A: Saved
+    A->>C: Your delivery is booked
+  else the TMS is slow or down
+    A->>C: Noted, I will message you once it is confirmed
+    A->>T: Try again from the outbox, same key
+    T-->>A: Saved
+    A->>C: Your delivery is booked
+  end
+  opt at any point, when a person is needed
+    A->>D: The chat moves to "Needs you", with the reason
+    D->>C: Takes over and writes, or books it directly
+  end

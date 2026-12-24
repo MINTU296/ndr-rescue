@@ -1,0 +1,34 @@
+%%{init: {"flowchart": {"nodeSpacing": 28, "rankSpacing": 32, "padding": 10, "wrappingWidth": 300}}}%%
+flowchart TB
+  CU["<b>Customer</b><br/>chat page"]
+  DESK["<b>NDR desk</b><br/>console /ops"]
+  TW["<b>Twilio</b><br/>optional"]
+  TMS["<b>Dellivery TMS</b>"]
+  LLM["<b>Claude Sonnet 5.6</b><br/>optional"]
+
+  subgraph APP[" "]
+    HTTP["<b>Web routes</b><br/>src/http"]
+    VOICE["<b>Phone calls</b><br/>src/voice"]
+    ORCH["<b>Orchestrator</b><br/>polls, contacts, reminds"]
+    ENG["<b>Conversation engine</b><br/>src/agent/engine.ts"]
+    NLU["<b>Understanding</b><br/>src/nlu"]
+    TPL["<b>Fixed replies</b><br/>templates.ts"]
+    DB[("<b>SQLite</b>")]
+    WB["<b>Safe write-back</b><br/>keys and outbox"]
+    TC["<b>TMS client</b><br/>src/tms"]
+  end
+
+  CU <--> HTTP
+  DESK <--> HTTP
+  TW <--> VOICE
+  HTTP --> ENG
+  VOICE --> ENG
+  ORCH --> ENG
+  ORCH --> TC
+  ENG --> NLU
+  ENG --> TPL
+  ENG --> DB
+  ENG --> WB
+  WB --> TC
+  NLU -. "masked text" .-> LLM
+  TC <--> TMS

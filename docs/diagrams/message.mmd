@@ -1,0 +1,18 @@
+%%{init: {"flowchart": {"nodeSpacing": 28, "rankSpacing": 32, "padding": 10, "wrappingWidth": 300}}}%%
+flowchart TD
+  M["Message saved as <i>not answered</i>"] --> S{{"Does it say STOP?"}}
+  S -- yes --> OPT["Opt out in the TMS, no more messages"]
+  S -- no --> H{{"Has the desk taken over?"}}
+  H -- yes --> Q["Agent stays silent"]
+  H -- no --> R["Local rules find the address, day,<br/>time, wish, yes or no"]
+  R --> K{{"Are the rules sure?"}}
+  K -- no --> L["Hide personal data,<br/>then Claude labels the rest"]
+  K -- yes --> P{{"Is a person needed?"}}
+  L --> P
+  P -- yes --> OPS["To the desk, with the reason"]
+  P -- no --> ADD["Answer questions, note what is new"]
+  ADD --> Y{{"A yes to the summary, nothing changed?"}}
+  Y -- yes --> W["Safe write-back to the TMS"]
+  Y -- no --> F{{"Is something missing or impossible?"}}
+  F -- yes --> ASK["Ask one question"]
+  F -- no --> SUM["Show the summary, ask for a yes"]
