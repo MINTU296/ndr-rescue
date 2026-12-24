@@ -33,7 +33,8 @@ export async function startMockTms(port = 0, faults: Partial<Faults> = {}): Prom
       sh.status = 'REATTEMPT_SCHEDULED'; sh.next_attempt = { date: b.date, slot: b.slot }; log('REATTEMPT_SCHEDULED', `${b.date} ${b.slot}`);
     } else if (action === 'address') {
       if (!b.line1 || String(b.line1).length < 5) return err(422, 'BAD_ADDRESS');
-      if (!pin(b.pincode).serviceable) return err(422, 'BAD_PINCODE');
+      if (!pin(b.pincode).valid) return err(422, 'BAD_PINCODE');
+      if (!pin(b.pincode).serviceable) return err(422, 'NOT_SERVICEABLE');
       sh.address = b; log('ADDRESS_UPDATED', b.pincode);
     } else if (action === 'payment-mode') { sh.payment_mode = 'PREPAID_PENDING'; sh.payment_link = `https://pay.example/${sh.awb}`; log('PAYMENT_LINK_SENT', sh.payment_link); }
     else if (action === 'rto') { sh.status = 'RTO_CONFIRMED'; /* like the real one, next_attempt stays */ log('RTO_CONFIRMED', b.reason); }

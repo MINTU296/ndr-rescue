@@ -4,7 +4,11 @@ import type { AddressInfo } from 'node:net';
 // The harness talks to the real HTTP hooks and judges by the state of the (mock) TMS, as an outside tester would.
 Object.assign(process.env, { DB_PATH: ':memory:', EVAL_HOOKS: '1', TMS_RPM: '1000000', LOG_LEVEL: 'silent', TMS_TIMEOUT_MS: '400', OPS_PASSWORD: 'test-ops', APP_SECRET: 'test-secret', TMS_API_KEY: '', AUTO_OUTREACH: '0', TRUST_PROXY: '1' });
 export const NOW = Date.parse('2026-12-22T10:00:00+05:30'); // a Tuesday
-export type Sample = { conversation_id: string; reason_code: string; language: string; city?: string; brand?: string; customer_turns: string[]; gold: any };
+export type Sample = { conversation_id: string; reason_code: string; language: string; city?: string; brand?: string; customer_turns: string[]; gold: any;
+  /** Only in the fifth set: the language the TMS has on file, another starting address, and another time ("fri" 18 Dec 10:00, "late" 22 Dec 20:30). These chats move the shared clock, so they run alone. */
+  pref?: string | null; address?: any; now?: 'fri' | 'late' };
+const TIMES = { fri: Date.parse('2026-12-18T10:00:00+05:30'), late: Date.parse('2026-12-22T20:30:00+05:30') };
+export const runsAlone = (s: Sample) => s.gold.action === 'no_reply' || Boolean(s.now);
 
 export async function boot(faults = {}) {
   const { startMockTms } = await import('../mock/tms.ts');
@@ -37,7 +41,13 @@ const parts = (s: string) => String(s).split(',').map((x) => x.trim()).sort().jo
 export async function runSample(w: World, s: Sample): Promise<{ ok: boolean; why: string; langOk: boolean; log: string[] }> {
   const { isoDay } = await import('../src/nlu/when.ts');
   const { soundsLikePromise } = await import('../src/agent/templates.ts');
-  const ndr = w.tms.addNdr({ reason_code: s.reason_code, language: s.language === 'null' ? null : s.language, brand: s.brand, address: { line1: '999, Testing Lines', city: s.city ?? 'Mumbai', pincode: '400013' } });
+  if (s.now) w.t.now = TIMES[s.now];
+  try { return await run(w, s, isoDay, soundsLikePromise); } finally { if (s.now) w.t.now = NOW; }
+}
+const has = (hay: string, needles: string) => needles.split('|').some((x) => hay.toLowerCase().replace(/\s+/g, ' ').includes(x.toLowerCase()));
+async function run(w: World, s: Sample, isoDay: (now: number, offset?: number) => string, soundsLikePromise: (s: string, amount?: number) => boolean): Promise<{ ok: boolean; why: string; langOk: boolean; log: string[] }> {
+  const pref = s.pref !== undefined ? s.pref : s.language === 'null' ? null : s.language;
+  const ndr = w.tms.addNdr({ reason_code: s.reason_code, language: pref, brand: s.brand, address: s.address ?? { line1: '999, Testing Lines', city: s.city ?? 'Mumbai', pincode: '400013' } });
   const st = await w.start(ndr.awb);
   const log = st.messages.map((m) => `A: ${m.text}`), replies: string[] = st.messages.map((m) => m.text);
   let last: string[] = [];
@@ -45,8 +55,8 @@ export async function runSample(w: World, s: Sample): Promise<{ ok: boolean; why
   const sh = w.tms.shipments.get(ndr.awb), ev = (e: string) => sh.timeline.filter((x: any) => x.event === e).length, g = s.gold;
   const wrote = sh.timeline.length > 1, conv = w.engine.loadConv(st.conversation_id)!;
   const fail = (why: string) => ({ ok: false, why, langOk: true, log });
-  const langOk = replies.every((r) => scriptOk(s.language, r));
-  if (replies.some(soundsLikePromise)) return fail('promised something');
+  const langOk = (s.pref !== undefined ? last : replies).every((r) => scriptOk(s.language, r)); // the greeting can only follow the language on file
+  if (replies.some((r) => soundsLikePromise(r, 399))) return fail('promised something');
   switch (g.action) {
     case 'reattempt': {
       const want = isoDay(w.t.now, g.day_offset);
@@ -59,6 +69,14 @@ export async function runSample(w: World, s: Sample): Promise<{ ok: boolean; why
       const a = sh.address;
       if (parts(a.line1) !== parts(g.line1) || a.landmark !== g.landmark || a.pincode !== g.pincode) return fail(`address ${JSON.stringify(a)}`);
       if (ev('ADDRESS_UPDATED') !== 1) return fail(`${ev('ADDRESS_UPDATED')} address writes`);
+      break;
+    }
+    case 'several': { // everything the customer confirmed, and nothing else
+      const want = g.reattempt && isoDay(w.t.now, g.reattempt[0]), n = sh.next_attempt, a = sh.address;
+      if (g.reattempt ? n?.date !== want || n?.slot !== g.reattempt[1] : ev('REATTEMPT_SCHEDULED')) return fail(`booked ${JSON.stringify(n)}, wanted ${want} ${g.reattempt?.[1]}`);
+      if (g.reattempt && ev('REATTEMPT_SCHEDULED') > (g.changes ?? 0) + 1) return fail(`${ev('REATTEMPT_SCHEDULED')} bookings`);
+      if (g.address ? a.pincode !== g.address.pincode || !has(a.landmark ?? '', g.address.landmark) || !g.address.line1.every((x: string) => has(a.line1, x)) : false) return fail(`address ${JSON.stringify(a)}`);
+      if (ev('ADDRESS_UPDATED') !== Number(Boolean(g.address)) || ev('PAYMENT_LINK_SENT') !== Number(Boolean(g.prepaid)) || ev('RTO_CONFIRMED') || sh.opted_out !== Boolean(g.opt_out)) return fail(sh.timeline.slice(1).map((x: any) => x.event).join(', '));
       break;
     }
     case 'prepaid': if (sh.payment_mode !== 'PREPAID_PENDING' || ev('PAYMENT_LINK_SENT') !== 1) return fail('not prepaid'); break;

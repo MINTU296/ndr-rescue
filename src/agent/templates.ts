@@ -113,8 +113,8 @@ const T = {
     en: () => 'What is the house or flat number and street?', hinglish: () => 'Ghar ya flat ka number aur gali kya hai?', hi: () => 'घर या फ्लैट का नंबर और गली क्या है?', ta: () => 'வீடு அல்லது பிளாட் எண், தெரு என்ன?',
   },
   ask_landmark: {
-    en: () => 'Is there a landmark nearby that will help the courier? If not, reply "no landmark".', hinglish: () => 'Paas mein koi landmark hai jisse courier ko madad mile? Nahi hai toh "no landmark" likhein.',
-    hi: () => 'पास में कोई लैंडमार्क है जिससे कूरियर को मदद मिले? नहीं है तो "लैंडमार्क नहीं" लिखें।', ta: () => 'கூரியருக்கு உதவ அருகில் ஏதாவது அடையாளம் உள்ளதா? இல்லையென்றால் "no landmark" என்று அனுப்புங்கள்.',
+    en: () => 'Is there a landmark nearby that will help the courier? If not, reply "no landmark".', hinglish: () => 'Paas mein koi landmark hai jisse courier ko madad mile? Nahi hai toh "nahi" likhein.',
+    hi: () => 'पास में कोई लैंडमार्क है जिससे कूरियर को मदद मिले? नहीं है तो "लैंडमार्क नहीं" लिखें।', ta: () => 'கூரியருக்கு உதவ அருகில் ஏதாவது அடையாளம் உள்ளதா? இல்லையென்றால் "இல்லை" என்று அனுப்புங்கள்.',
   },
   ask_pincode: {
     en: () => 'What is the 6-digit pincode?', hinglish: () => '6 digit ka pincode kya hai?', hi: () => '6 अंकों का पिनकोड क्या है?', ta: () => '6 இலக்க பின்கோடு என்ன?',
@@ -228,11 +228,18 @@ export const allTemplates = T as Record<string, Row>;
 
 /** Stops a human on the desk from repeating last year's "10% off" mistake. */
 const PROMISE = new RegExp([
-  'dis ?-?counts?\\b|diskount', 'refund(?!\\s+(?:request|status|query|policy|team|page))', 'cash ?-?back', 'compensat\\w*', 'vouchers?', 'coupons?', 'money back', 'complimentary', 'waiv(?:e|ed|ing)\\b',
+  'dis ?-?counts?\\b|diskount', '(?<!(?:your|about|about the|regarding|for|for a|the) )refund(?!\\s+(?:request|status|query|policy|team|page))|(?:give|get|process|arrange|do|issue|initiate|start)\\w*\\s+(?:you\\s+)?(?:(?:your|a|the|full)\\s+)*refund|(?:your|the) refund (?:will|is|has|shall)', 'cash ?-?back', 'compensat\\w*', 'vouchers?', 'coupons?', 'money back', 'complimentary', 'waiv(?:e|ed|ing)\\b',
   '\\bfree (?:delivery|shipping|gift|of cost|of charge|service|replacement|me\\b|mein\\b)|\\bfor free\\b|\\b(?:delivery|shipping) (?:is |will be )?free\\b|\\bmuft\\b',
   '\\d+\\s*(?:%|percent|per cent|rs\\.?|rupees?|rupaye?|रुपये|ரூபாய்)?\\s*(?:off|less|kam|कम)\\b', '\\b(?:give|giving|offer|get|denge|dunga)\\b.{0,14}\\d+\\s*(?:%|percent)', '\\d+\\s*(?:%|percent)\\s*(?:de|milega|denge|छूट|दे|தள்ளுபடி|தரு|தரோ)',
   '\\b(?:reduce|knock|cut|lower|deduct)\\b.{0,24}(?:₹|\\brs\\b|rupee|price|bill|amount|\\d|charge)', '\\bpay (?:only|just)\\s*(?:₹|rs\\.?)?\\s*\\d+\\b.{0,14}\\binstead\\b',
   '\\bchh?oo?t\\b|\\bchh?ut\\b', '(?:paisa|paise|paisey) (?:wapas|vapas|wapis)', '\\bkam (?:dene|kar|ho|karke)', 'छूट', 'रिफ़?ंड', 'डिस्काउंट', 'कैश ?बैक', 'मुफ़?्त', 'नि(?:ः|:)?शुल्क', 'फ़?्?री (?:में|डिलीवरी)', 'पैस[ाे] वापस', 'कम (?:देने|कर|होंगे)',
+  // Money that comes back, in any order: "return your money", "paisa lauta denge", "பணம் திருப்பித் தருவோம்".
+  '\\b(?:return|refund|give|send|transfer|credit|reimburse|get|receive)\\w*\\b.{0,20}\\b(?:money|amount|payment|cash)\\b.{0,12}\\bback\\b|\\b(?:return|reimburse)\\w*\\s+(?:(?:your|the|full|all|ur)\\s+)*(?:money|amount|payment|cash)\\b|\\b(?:money|amount|payment)\\s+(?:(?:will|shall|can|be|is|gets?)\\s+)+(?:returned|refunded|credited|reversed|sent back|given back)\\b|\\breimburse\\w*',
+  '(?:pais[ae]|paisey|rupay\\w*|rupaye|raqam|payment|amount)\\s+(?:\\S+\\s+){0,3}?(?:wapas|vapas|wapis|vapis|lauta\\w*|louta\\w*|return|refund|credit)\\b', '(?:पैस[ाे]|रुपये|रुपए|रकम|राशि|भुगतान)\\s+(?:\\S+\\s+){0,3}?(?:वापस|वापिस|लौटा|रिटर्न)', '(?:பணம|பணத்த|தொகை|காச|காசு)\\S*\\s+(?:\\S+\\s+){0,2}?(?:திருப்பி|திரும்ப|திரும்பி|ரிட்டர்ன்)', '\\b(?:panam|panatha|panathai|kaasu|kasu)\\s+(?:\\S+\\s+){0,2}?(?:thirup|thirumb|return)\\w*',
+  // Something for nothing.
+  '\\b(?:delivery|shipping|charges?)\\b.{0,18}\\b(?:free|muft)\\b(?!\\s+(?:time|slot|tomorrow|today))', '\\b(?:no|zero|without(?: any)?|not any)\\s+(?:extra\\s+|additional\\s+|delivery\\s+|shipping\\s+|cod\\s+)*(?:charges?|cost|fees?)\\b|\\bon (?:us|the house)\\b|\\bbear (?:the|all|your)\\b.{0,20}\\b(?:cost|charge|fee|expense)s?', '\\bcharges?\\s+(?:bilkul\\s+)?(?:nah?i|nhi)\\s+(?:lag|hoga|hai|dena|lenge)\\w*', '(?:चार्ज|शुल्क|पैसा|पैसे)\\s+(?:बिल्कुल\\s+)?नहीं\\s+(?:लग|होगा|है|देना|लेंगे)\\S*', '(?:கட்டணம|சார்ஜ|கட்டணமே)\\S*\\s*(?:இல்லை|இல்ல|கிடையாது)|கட்டணமில்ல\\S*', '\\bgifts?\\b', 'गिफ्ट|उपहार|பரிசு|கிஃப்ட்',
+  // A lower price.
+  '\\bcheaper\\b|\\bhalf (?:the )?(?:price|rate|amount)\\b|\\b(?:special|reduced|lower|best|better) (?:price|rate|offer|deal)\\b|\\bprice (?:drop|cut)\\b|\\b(?:buy|get) one (?:get|take|free)\\b|\\bbogo\\b|\\bsast[aei]\\b|सस्त[ाे]|குறைத்து|குறைச்சு|கம்மி|\\bkammi\\b', '\\bkoraichu\\b|\\bkuraithu\\b',
   'தள்ளுபடி', 'டிஸ்க[வௌ]\\S*', 'ரீஃ?பண்ட்', 'கேஷ் ?பேக்', 'இலவச', 'பணம் திரும்ப', 'பணத்தை திரும்ப', 'விலை\\S* குறை', 'thallupadi', 'ilavasam', 'vilai kor?ai\\w*',
 ].join('|'), 'giu');
 /** Kind words with a "no" in them. They refuse nothing: "No problem, I will give you a discount". */
@@ -242,10 +249,14 @@ const NO_AFTER = /\b(?:nahi|nahin|nhi|not|cannot|can'?t|mudiyathu|mudiyadhu|illa
 /** A word that gives something, standing between the "no" and the promise, means the "no" was about something else. */
 const GIVES = /\b(?:will|shall|we'?ll|i'?ll|you'?ll|get|so|but|and we|mil\w*|den?ge|dunga|dungi|karenge|lekin|par|toh)\b|मिल\S*|देंगे|दूंगा|दूंगी|लेकिन|तो |தருகி\S*|தர்?றோம்|தரோம்|தருவோம்|கிடைக்கும்|கொடுப்\S*|ஆனால்/iu;
 /** "d i s c o u n t", "dis-count" and "r3fund" are read as the word they stand for. */
-const plain = (s: string) => clean(s).replace(/(?<![\p{L}\p{N}])(?:[a-z][ .\-_*]){3,}[a-z](?![\p{L}\p{N}])/giu, (m) => m.replace(/[ .\-_*]/g, ''))
+const LOOKALIKE: Record<string, string> = { а: 'a', е: 'e', о: 'o', с: 'c', р: 'p', і: 'i', ѕ: 's', у: 'y', х: 'x' }; // Cyrillic
+const plain = (s: string) => clean(s).replace(/[аеосріѕух]/giu, (c) => LOOKALIKE[c.toLowerCase()]!).replace(/(?<![a-z])(?:r\W?e\W?f\W?u\W?n\W?d|d\W?i\W?s\W?c\W?o\W?u\W?n\W?t)(?![a-z])/giu, (m) => m.replace(/\W/g, '')).replace(/(?<![\p{L}\p{N}])(?:[a-z][ .\-_*]){3,}[a-z](?![\p{L}\p{N}])/giu, (m) => m.replace(/[ .\-_*]/g, ''))
   .replace(/[a-z]+(?:[0134]+[a-z]+)+/giu, (m) => m.replace(/0/g, 'o').replace(/1/g, 'i').replace(/3/g, 'e').replace(/4/g, 'a'));
 /** Every promise word must be refused in its own sentence. Anything unclear counts as a promise: the desk can reword it. */
-export const soundsLikePromise = (s: string) => plain(s).replace(KIND_NO, ' ; ').split(/[!?।\n;]|\.(?!\d)/).some((x) => [...x.matchAll(PROMISE)].some((m) => {
+/** The only amount the desk may name is the one the customer has to pay. "Pay 350 instead", "50 rupaye kam", "₹100 credit" all name another. */
+const MONEY = /(?:₹|\brs\.?|\binr|ரூ\.?|रु\.?)\s*(\d[\d,]*)|(\d[\d,]*)\s*(?:₹|\/-|rs\b|rupees?\b|rupay\w*|rupa\b|रुपय\S*|रुपए|रुपया|ரூபா\S*|ரூ)|\b(?:pay|price|rate|amount)\b(?:\s+(?:for you|only|just|is|of|will be))*\s*:?\s*(\d{2,6})(?!\s*(?:am\b|pm\b|min|hour|baje|st\b|nd\b|rd\b|th\b|[%\d]))/giu;
+const otherAmount = (s: string, amount: number) => [...clean(s).matchAll(MONEY)].some((m) => Math.abs(Number((m[1] ?? m[2] ?? m[3])!.replace(/,/g, '')) - amount) >= 1);
+export const soundsLikePromise = (s: string, amount?: number) => (amount !== undefined && otherAmount(s, amount)) || plain(s).replace(KIND_NO, ' ; ').split(/[!?।\n;]|\.(?!\d)/).some((x) => [...x.matchAll(PROMISE)].some((m) => {
   const before = x.slice(0, m.index), after = x.slice(m.index + m[0].length);
   const no = [...before.matchAll(NO_BEFORE)].at(-1), later = after.match(NO_AFTER);
   if (no && !GIVES.test(before.slice(no.index + no[0].length))) return false;

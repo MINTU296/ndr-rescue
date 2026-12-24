@@ -57,7 +57,7 @@ ka kaam kaafi kab kabhi kaha kahan kahaan kahi kahin kahna kaise kaisa kaisi kai
 la lagta lagti laga lagi lage lao laao le lekar lekin lena lene lenge legi lega lelo leta leti liya liye likh likha likho log logo lunga lungi ladka ladki
 maa maaf maal madad maine main mai maang magar makan maloom man mana mangal mangalvar mangaya mangwaya manga mangta mandir masla mat matlab mausi me mein mera mere meri mera milega milegi mila mili milna mil mile mna mota mubarak mujhe mujhko mushkil
 na naa nai nahi nahin nhi nahee namaste namaskar nana nani naukar naya nayi naye neeche nikal nikamme nikla nishani no nau
-paagal pagal paanch paani paas pados padosi paisa paise paisey pakka palat papa par parso parson pata pati patni patni pe pehle pehla pehli peeche pichle phone poora pura puri poori pyaar pooja puja
+paagal pagal paanch paani paas pados padosi paisa paise paisey pakka palat papa par parso parson pata pati patni patni pe pehle pehla pehli peeche pichle phone poora pura puri poori pyaar
 raat raha rahe rahi rahega rahegi rahi rakh rakho rakhna rakhi raho rehta rehti rehte rahta rahti rehna roz rok roko rukna ruko ruk ruka
 saal saala saale saamne saat saath sab sabhi sabse sach sadak safar sahab saheb saahab sahi sakta sakti sakte samajh samaj samay samne saman saamaan sasur saas se shaadi shadi shaam sham shanivar shaniwar shayad shukrawar shukravar shukriya shuru sirf so somvar somwar subah suno sun suna sunday sath
 tab tabhi tabiyat taiyar tak takleef tarikh tarah teen teesra teesre theek thik thk thoda thodi thode tha the thi tu tum tumhara tumhare tumhari tumko tujhe tera tere teri to toh turant
@@ -98,7 +98,12 @@ const isKnown = (w: string) => (/[\u0900-\u097F]/.test(w) ? HI_COMMON.has(w) : /
 
 // ---------- Numbers ----------
 const DIGIT = 'zero|oh|one|two|three|four|five|six|seven|eight|nine|double|triple|shunya|sunya|ek|do|teen|tin|chaar|char|paanch|panch|paach|chhe|chhah|chhai|chah|che|cheh|saat|sat|aath|aat|nau|no|onnu|rendu|moonu|naalu|anju|aaru|ezhu|ettu|ombathu|ombodhu|शून्य|ज़ीरो|जीरो|एक|दो|तीन|चार|पांच|पाँच|छह|छः|छे|छ|सात|आठ|नौ|वन|टू|थ्री|फोर|फाइव|सिक्स|सेवन|एट|नाइन|डबल|பூஜ்யம்|பூஜ்ஜியம்|ஜீரோ|சைபர்|ஒன்று|ஒண்ணு|ஒன்னு|இரண்டு|ரெண்டு|மூன்று|மூணு|நான்கு|நாலு|ஐந்து|அஞ்சு|ஆறு|ஏழு|எட்டு|ஒன்பது|ஒம்பது|டபுள்';
-const SPELLED = re(`${B}(?:${DIGIT}|\\d)(?:[\\s,.-]+(?:${DIGIT}|\\d)){3,}${E}`);
+/** "ninety eight, seventy six" and "atthanve chhihattar": phone numbers are often said in pairs. The Hindi ones are known by their endings, because everybody spells them differently. */
+const PAIR = '(?:twenty|thirty|fou?rty|fifty|sixty|seventy|eighty|ninety)(?:[\\s-]+(?:one|two|three|four|five|six|seven|eight|nine))?|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|hundred'
+  + '|das|gyarah|barah|terah|chaudah|pandrah|solah|satrah|atharah|unnis|bees|bis|tees|tis|chalis|pachas|saath|sattar|assi|nabbe|nabbey|[a-z]{1,7}(?:anve|aanve|anbe|attis|ttis|atis|ntis|intis|aalis|alis|avan|awan|uvan|uwan|rpan|chpan|ppan|aasi|asi|hattar|hatar|sath|ees|eis|bis|aais|ais)'
+  + '|दस|ग्यारह|बारह|तेरह|चौदह|पंद्रह|पन्द्रह|सोलह|सत्रह|अठारह|उन्नीस|बीस|तीस|चालीस|पचास|साठ|सत्तर|अस्सी|नब्बे|[\\u0900-\\u097F]{1,6}(?:ानवे|ानबे|त्तीस|तीस|ालीस|लिस|वन|पन|ासी|हत्तर|सठ|ईस|ीस)'
+  + '|(?:பத்து|பதின|பன்னி|பதினை|இருபத|முப்பத|நாற்பத|ஐம்பத|அறுபத|எழுபத|எண்பத|தொண்ணூ)[\\u0B80-\\u0BFF]*';
+const SPELLED = re(`${B}(?:${DIGIT}|\\d{1,2})(?:[\\s,.-]+(?:${DIGIT}|\\d{1,2})){3,}${E}`), IN_PAIRS = re(`${B}(?=(?:\\S+[\\s,.-]+){0,5}?(?:${PAIR})${E})(?:${PAIR}|${DIGIT}|\\d{1,4})(?:[\\s,.-]+(?:and\\s+)?(?:${PAIR}|${DIGIT}|\\d{1,4})){2,}${E}`);
 const DIGITS = /(?<![\p{L}\d])\+?\(?\d(?:[\s().,/_-]{0,3}\d){3,}/gu;
 /** Digits that say when, not who or where: 23/12/2026, 10-12, 10.30-11.30. */
 const WHEN = /^(?:\d{1,2}[/.-]\d{1,2}(?:[/.-](?:20)?\d\d)?|\d{1,2}(?:[.]\d\d)?\s*-\s*\d{1,2}(?:[.]\d\d)?|\d{4}-\d\d-\d\d)$/;
@@ -112,8 +117,13 @@ const NAMED: RegExp[] = [ // group 1 (and 2) is the name. Everyday words are lef
   re(`${B}${BEFORE}\\s+(?:bol raha|bol rahi|bol rha|bol rhi|बोल रहा|बोल रही|பேசுறேன்|பேசுகிறேன்|pesuren|pesaren)`),
   re(`${B}(?:mr|mrs|ms|miss|dr|prof|shri|sri|smt|shrimati|श्री|श्रीमती|डॉ|डॉक्टर|திரு|திருமதி)\\.?\\s+${W}`),
   re(`${B}${BEFORE}\\s+(?:ji|jee|जी|sahab|saheb|साहब|garu|avargal)${E}`),
-  re(`${B}(?:bhai|behen|biwi|wife|husband|son|daughter|brother|sister|friend|neighbou?r|padosi|dost|guard|watchman|maid|beta|beti|papa|uncle|aunty|भाई|बहन|पत्नी|पति|बेटे|बेटा|बेटी|पड़ोसी|दोस्त|गार्ड|चौकीदार|चाचा|मामा|அண்ணன்|தம்பி|அக்கா|தங்கச்சி|வாட்ச்மேன்|நண்பர்)\\s+${W}`),
+  re(`${B}(?:bhai|behen|biwi|wife|husband|son|daughter|brother|sister|friend|neighbou?r|padosi|dost|guard|watchman|maid|driver|owner|manager|tenant|landlord|cook|nurse|(?:courier|delivery)\\s+(?:boy|guy|man|person|wala|agent)|beta|beti|papa|uncle|aunty|भाई|बहन|पत्नी|पति|बेटे|बेटा|बेटी|पड़ोसी|दोस्त|गार्ड|चौकीदार|चाचा|मामा|அண்ணன்|தம்பி|அக்கா|தங்கச்சி|வாட்ச்மேன்|நண்பர்)\\s+${W}`),
   re(`${B}${BEFORE}\\s+(?:ko (?:de|bol|call|phone|bata)|ke (?:paas|yahan|ghar)|ka (?:parcel|order|phone|number|ghar)|को (?:दे|बोल|बता|कॉल|फोन)|के (?:पास|यहां|यहाँ|घर)|का (?:पार्सल|ऑर्डर|आर्डर|फोन|नंबर|घर)|கிட்ட (?:குடு|கொடு|சொல்)|kitta (?:kudu|kodu|sollu))`),
+  re(`${B}${BEFORE}\\s+(?:madam|maam|mam|mem|sir|akka|anna|annan|amma|appa|aunty|aunti|uncle|bhabhi|didi|bhaiya|bhaiyya|bhai|chacha|chachi|मैडम|सर|दीदी|भाभी|अंकल|आंटी|भैया|மேடம்|சார்|அக்கா|அண்ணன்|அண்ணா|அம்மா|ஆண்ட்டி|அங்கிள்)${E}`),
+  re(`${B}${BEFORE}\\s+(?:said|says|told|took|lives|stays|knows|collected|received|picked|signed|ne (?:kaha|bola|liya|bataya|mana|le)|bola tha|boli thi|ने (?:कहा|बोला|लिया|बताया))${E}`),
+  re(`${B}(?:owned|run|managed|collected|received|signed|sent|ordered|kept)\\s+by\\s+${W}`),
+  re(`${B}(?:main|mai|mein|mei|मैं|मै|हम)\\s+${W}\\s+(?:hun|hu|hoon|hoo|हूं|हूँ|हु|हैं)${E}`),
+  re(`${B}${BEFORE}\\s+(?:medical|kirana|general|stores?|shop|clinic|hospital|hotel|bakery|dairy|tailors?|sweets|traders|enterprises|pharmacy|stationery|salon|restaurant|dhaba|मेडिकल|किराना|स्टोर|दुकान|क्लिनिक|हॉस्पिटल|होटल|ஸ்டோர்|கடை\\S*|மெடிக்கல்|ஹோட்டல்)${E}`),
   re(`${B}(?:give|hand|leave|deliver|call|ask|tell|contact)\\s+(?:it |this |that |the parcel |parcel )?(?:to |with |for )?${W}`),
 ];
 // ---------- Places ----------
@@ -121,7 +131,7 @@ const HERE = '(?:rehta|rehti|rehte|rahta|rahti|rahte|shift|hoon|hun|hu|hain|rukh
 const PLACED: RegExp[] = [
   re(`${B}(?:stay|stays|live|lives|living|staying|shifted|moved|reside|residing|place|house|home|office|hostel|room|now)\\s+(?:now |currently |here )?(?:in|at|to|near|from)\\s+${W}`),
   re(`${B}(?:from|at|in)\\s+${W}`),
-  re(`${B}${BEFORE}\\s+(?:me|mein|main|mai|में|मे)\\s+${HERE}`),
+  re(`${B}${BEFORE}\\s+(?:me|mein|main|mai|में|मे)\\s+${HERE}`), re(`${B}${BEFORE}\\s+(?:shift|move|शिफ्ट)\\s+(?:ho|kar|हो|कर)`),
   re(`${B}(?:(${L}{2,})\\s+)?(${L}{3,}(?:ல|லே|ல்|la|le))\\s+(?:இருக்க|இருக்கேன்|இருக்கிறேன்|வசிக்|irukk?en|irukk?om)`),
 ];
 const TAG = /^(?:EMAIL|LINK|NUMBER|REDACTED|ADDRESS|NAME|PLACE)$/;
@@ -174,7 +184,7 @@ export function maskForLlm(raw: string, ndr?: Ndr | null): string {
     while (segs[to + 1]?.trim() === ',' && segs[to + 2] && meansNothing(segs[to + 2]!)) to += 2;
     t = [...segs.slice(0, from), ' [ADDRESS] ', ...segs.slice(to + 1)].join('');
   }
-  t = t.replace(DIGITS, (m) => (WHEN.test(m.trim()) ? m : '[NUMBER]')).replace(SPELLED, '[NUMBER]');
+  t = t.replace(IN_PAIRS, '[NUMBER]').replace(DIGITS, (m) => (WHEN.test(m.trim()) ? m : '[NUMBER]')).replace(SPELLED, '[NUMBER]');
   t = capitals(hide(hide(t, NAMED, '[NAME]'), PLACED, '[PLACE]'));
   return t.replace(/\d{4,}/g, (m) => (/^20[23]\d$/.test(m) ? m : '[NUMBER]')).replace(/\s+/g, ' ').trim().slice(0, 600);
 }

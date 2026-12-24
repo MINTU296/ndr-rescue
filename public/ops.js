@@ -1,8 +1,10 @@
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.flat().filter((k) => k !== null && k !== undefined && k !== false)); return e; };
 const REASON = { CUSTOMER_NOT_REACHABLE: 'Not reachable', ADDRESS_ISSUE: 'Address issue', FUTURE_DELIVERY_REQUESTED: 'Asked for later', COD_NOT_READY: 'Cash not ready', CUSTOMER_REFUSED: 'Refused' };
-const STATUS = { needs_ops: 'Needs you', human: 'You have it', active: 'With agent', waiting_tms: 'Saving to TMS', resolved: 'Resolved', closed: 'Closed', opted_out: 'Opted out' };
-const OUTCOME = { reattempt: 'Delivery booked', rto: 'Being returned', opted_out: 'Opted out', already_booked: 'Already booked', abusive: 'Closed politely', superseded: 'Replaced by a newer chat' };
+const STATUS = { needs_ops: 'Needs you', human: 'With the desk', active: 'With agent', waiting_tms: 'Saving to TMS', resolved: 'Resolved', closed: 'Closed', opted_out: 'Opted out' };
+const OUTCOME = { reattempt: 'Delivery booked', rto: 'Being returned', opted_out: 'Opted out', already_booked: 'Already booked', abusive: 'Closed politely', superseded: 'Replaced by a newer chat', failed_again: 'Booked, but failed again' };
+/** "You have it", "Fatima has it", or "With the desk" when nobody gave a name. */
+const holder = (c) => (!c.desk ? STATUS.human : c.desk === M?.me ? 'You have it' : `${c.desk} has it`), tagText = (c) => (c.status === 'resolved' ? OUTCOME[c.outcome] ?? 'Resolved' : c.status === 'human' ? holder(c) : STATUS[c.status]);
 const LANG = { en: 'English', hinglish: 'Hinglish', hi: 'Hindi', ta: 'Tamil' }, ACTION = { reattempt: 'Book delivery', address: 'Correct address', prepaid: 'Switch to online payment', rto: 'Confirm return' };
 const WRITE = { reattempt: 'delivery', address: 'address', 'payment-mode': 'online payment', rto: 'return', 'opt-out': 'opt-out' }, SLOT = { morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening' };
 const CALL = { booked: 'booked a delivery', returned: 'confirmed the return', waiting: 'confirmed, the TMS was slow', person: 'asked for a person', stopped: 'asked us to stop', settled: 'was already settled', no_choice: 'picked up but chose nothing', no_answer: 'did not pick up', failed: 'the call could not be placed', unknown: 'we do not know if it got through' };
@@ -14,7 +16,7 @@ const span = (min) => (min < 1 ? 'under 1 min' : min < 60 ? `${Math.round(min)} 
 const since = (t) => span(Math.max(0, Date.now() - new Date(t)) / 60000);
 const LATE_MIN = 30;
 
-let tab = 'queue', cur = null, view = 'desk', viewPicked = false, offset = 0, dim = 'reason', M = null, C = null;
+let limit = 200, tab = 'queue', cur = null, view = 'desk', viewPicked = false, offset = 0, dim = 'reason', M = null, C = null;
 let toastT; const toast = (s) => { $('toast').textContent = s; $('toast').classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => $('toast').classList.remove('on'), 5000); };
 const confirmBox = (title, text, yes, danger) => new Promise((done) => {
   const d = $('ask'), [no, ok] = d.querySelectorAll('button'); d.querySelector('h2').textContent = title; d.querySelector('p').textContent = text; ok.textContent = yes; ok.className = danger ? 'danger' : 'primary';
@@ -44,14 +46,15 @@ const EVENTS = {
   tms_write_queued: (d) => `TMS is down. The ${WRITE[d.action]} will be retried`, tms_write_rejected: (d) => `TMS rejected the ${WRITE[d.action]}: ${d.code}`, tms_write_skipped: (d) => `Not saved: TMS already says ${d.tms_status}`,
   reminder_sent: () => 'Reminder sent', handed_to_ops: (d) => `Handed to the desk: ${d.why}`, asked_desk_again: (d) => `Still waiting for the desk: ${d.why}`, tms_write_replaced: (d) => `Not sent: the customer changed the ${WRITE[d.action]} before the TMS answered`, resolved: (d) => `Resolved: ${OUTCOME[d.outcome] ?? d.outcome}`, closed_politely: () => 'Closed politely', opted_out: (d) => `Customer opted out${d.source === 'desk' ? ', recorded by the desk' : d.source === 'phone' ? ' on the phone' : d.source === 'another chat' ? ' in another chat' : ''}`, not_contacted: (d) => `Not contacted: ${d.why}`,
   tms_changed: (d) => `The TMS had changed: ${d.next_attempt ? `${dayName(d.next_attempt.date)}, ${d.next_attempt.slot}` : d.tms_status}`, stop_checked: () => 'Asked if the customer wants no more messages', message_recovered: () => 'Message picked up again after a restart',
-  taken_over: () => 'A person took over', released_to_agent: () => 'Given back to the agent', ops_message: () => 'Desk wrote', ops_action: (d) => `Desk action: ${WRITE[d.action]}`, phone_shown: () => 'Desk looked up the phone number', failed_again: () => 'Failed again while a person has this chat', superseded: () => 'Failed again. A new chat replaces this one',
+  taken_over: (d) => `${d.who ?? 'A person'} took over${d.from ? ` from ${d.from}` : ''}`, released_to_agent: (d) => `${d.who ? `${d.who} gave it` : 'Given'} back to the agent`, ops_message: (d) => `${d.who ?? 'Desk'} wrote`, ops_action: (d) => `${d.who ?? 'Desk'} action: ${WRITE[d.action]}${d.over ? `, replacing ${dayName(d.over.date)}, ${d.over.slot}` : ''}`, phone_shown: (d) => `${d.who ?? 'Desk'} looked up the phone number`, confirmed_not_saved: (d) => `The customer confirmed the ${WRITE[d.action]} before opting out, but the TMS did not save it`, failed_again: () => 'Failed again while a person has this chat', superseded: () => 'Failed again. A new chat replaces this one',
 };
-const KEY = new Set(['resolved', 'tms_write_done', 'conversation_started', 'customer_confirmed', 'call_answered']), WARN = new Set(['ndr_received', 'handed_to_ops', 'tms_write_queued', 'tms_write_rejected', 'tms_write_skipped', 'tms_write_retry', 'opted_out', 'failed_again']);
+const KEY = new Set(['resolved', 'tms_write_done', 'conversation_started', 'customer_confirmed', 'call_answered']), WARN = new Set(['ndr_received', 'handed_to_ops', 'tms_write_queued', 'tms_write_rejected', 'tms_write_skipped', 'tms_write_retry', 'opted_out', 'failed_again', 'confirmed_not_saved', 'tms_changed']);
 
 // ---------- Side rail ----------
 async function loadMetrics() {
   M = await api('/metrics'); const p = M.pilot;
   const badge = (id, n) => { $(id).hidden = !n; $(id).textContent = num(n); };
+  $('me').textContent = M.me ? `Signed in as ${M.me}` : '';
   badge('n-desk', M.with_desk); badge('n-waiting', M.waiting); document.title = M.with_desk ? `(${M.with_desk}) NDR desk` : 'NDR desk';
   $('outreach-state').textContent = !p.on ? '' : !p.auto ? 'Automatic outreach is off' : M.quiet ? `Outreach paused until ${M.quiet_hours[1]}:00` : 'Automatic outreach is on';
   $('phone-state').textContent = !M.phone.on ? '' : M.phone.test ? `Phone calls ring the test number ••${M.phone.test}` : M.phone.auto ? 'Automatic phone calls are on' : 'Phone calls: only when you start one';
@@ -68,19 +71,21 @@ $('outreach').onclick = () => act($('outreach'), async () => {
 });
 
 // ---------- Chat list ----------
-const query = () => { const p = new URLSearchParams({ q: $('q').value, view }); for (const k of ['reason', 'brand', 'lang', 'channel']) p.set(k, $('f-' + k).value); return p; };
+const query = () => { const p = new URLSearchParams({ q: $('q').value, view }); for (const k of ['reason', 'brand', 'lang', 'channel']) p.set(k, $('f-' + k).value); p.set('limit', limit); return p; };
 const loadList = latest(() => api('/conversations?' + query()), ({ rows, counts }) => {
   if (!viewPicked && view === 'desk' && !counts.desk && counts.every) { view = counts.agent ? 'agent' : ''; viewPicked = true; return loadList(); } // nothing needs a person: show what is going on instead
   document.querySelectorAll('.views button').forEach((b) => { b.setAttribute('aria-pressed', b.dataset.view === view); b.lastElementChild.textContent = num(counts[b.dataset.view || 'every']); });
   const n = ['reason', 'brand', 'lang'].filter((k) => $('f-' + k).value).length + ($('f-channel').value !== 'web'); $('n-filters').textContent = n ? `(${n})` : ''; $('export').href = '/api/ops/export.csv?' + query();
   const focus = document.activeElement?.dataset?.id;
-  part($('list'), [rows, cur, Math.floor(Date.now() / 60000)], () => rows.length ? rows.map((c) => {
-    const desk = c.status === 'needs_ops' || c.status === 'human', mins = (Date.now() - c.since) / 60000, reply = c.status === 'human' && c.last_role === 'customer', news = desk && (reply ? c.last_text : c.new_text);
-    const b = el('button', {}, el('div', { className: 'row' }, el('b', { textContent: c.customer_name }), el('span', { className: desk && mins >= LATE_MIN ? 'late' : 'meta', textContent: desk ? `waiting ${span(mins)}` : `${since(c.updated_at)} ago` })),
-      el('div', { className: 'clip', textContent: news ? `“${news}”` : c.needs_ops ? c.needs_ops[0].toUpperCase() + c.needs_ops.slice(1) : (c.last_role === 'customer' ? '' : 'Us: ') + (c.last_text ?? 'No messages') }),
-      el('div', { className: 'row' }, el('span', { className: 'meta clip', textContent: `${c.brand}, ${REASON[c.reason] ?? c.reason}${c.channel === 'eval' ? ', test' : ''}` }), el('span', { className: 'tag ' + c.status, textContent: reply ? 'New reply' : c.status === 'resolved' ? OUTCOME[c.outcome] ?? 'Resolved' : STATUS[c.status] })));
+  const total = counts[view || 'every'], more = rows.length < total && el('li', { className: 'more' }, el('p', { className: 'meta', textContent: `Showing ${num(rows.length)} of ${num(total)}.` }), el('button', { textContent: 'Show more', onclick: () => { limit += 200; loadList().catch((e) => toast(e.message)); } }));
+  part($('list'), [rows, total, cur, M?.me, Math.floor(Date.now() / 60000)], () => rows.length ? [...rows.map((c) => {
+    // Without a "since" the desk has replied, and it is the customer's turn.
+    const desk = (c.status === 'needs_ops' || c.status === 'human') && c.since !== null, mins = (Date.now() - c.since) / 60000, reply = c.status === 'human' && c.last_role === 'customer', news = desk && (reply ? c.last_text : c.new_text);
+    const b = el('button', {}, el('div', { className: 'row' }, el('b', { textContent: c.customer_name }), el('span', { className: desk && mins >= LATE_MIN ? 'late' : 'meta', textContent: desk ? `waiting ${span(mins)}` : c.status === 'human' ? `replied ${since(c.updated_at)} ago` : `${since(c.updated_at)} ago` })),
+      el('div', { className: 'clip', textContent: news ? `“${news}”` : c.needs_ops && (desk || c.status !== 'human') ? c.needs_ops[0].toUpperCase() + c.needs_ops.slice(1) : (c.last_role === 'customer' ? '' : 'Us: ') + (c.last_text ?? 'No messages') }),
+      el('div', { className: 'row' }, el('span', { className: 'meta clip', textContent: `${c.brand}, ${REASON[c.reason] ?? c.reason}${c.channel === 'eval' ? ', test' : ''}` }), el('span', { className: 'tag ' + c.status, textContent: reply && (!c.desk || c.desk === M?.me) ? 'New reply' : tagText(c) })));
     b.dataset.id = c.id; b.setAttribute('aria-current', c.id === cur); b.onclick = () => { location.hash = 'queue/' + c.id; }; return el('li', {}, b);
-  }) : [el('li', { className: 'empty' }, ...nothing(counts))]);
+  }), more] : [el('li', { className: 'empty' }, ...nothing(counts))]);
   if (focus) $('list').querySelector(`[data-id="${focus}"]`)?.focus();
 });
 function nothing(counts) {
@@ -92,6 +97,7 @@ function nothing(counts) {
 // ---------- One chat ----------
 const box = { bar: el('div', { className: 'bar' }), why: el('div'), log: el('div', { className: 'log', tabIndex: 0 }), compose: el('div') }, side = { brief: el('section'), ship: el('section'), phone: el('section'), acts: el('section'), tl: el('section') };
 box.log.setAttribute('aria-label', 'Messages');
+const checked = new Map(); // when we last asked the TMS about a chat: it allows only 30 calls a minute
 const loadConv = latest((id) => (id ? api('/conversations/' + id) : null), (c, id) => {
   if (id !== cur) return;
   C = c; $('queue').classList.toggle('open', Boolean(c));
@@ -101,17 +107,24 @@ const loadConv = latest((id) => (id ? api('/conversations/' + id) : null), (c, i
   }
   const fresh = !box.log.isConnected || box.log.dataset.id !== id;
   if (fresh) { box.log.dataset.id = id; drawn.delete($('conv')); $('conv').replaceChildren(...Object.values(box)); $('side').replaceChildren(...Object.values(side)); }
-  const human = c.status === 'human', out = c.status === 'opted_out', path = `/conversations/${id}`, again = () => Promise.all([loadConv(id), loadList(), loadMetrics()]);
+  // Opened for the first time: has somebody changed the booking in the TMS itself?
+  if (fresh && (c.booked || c.returning) && Date.now() - (checked.get(id) ?? 0) > 120_000) checked.set(id, Date.now()), api(`/conversations/${id}/tms`).then(() => loadConv(cur)).catch(() => {});
+  const human = c.status === 'human', other = human && c.desk && c.desk !== M?.me ? c.desk : null, out = c.status === 'opted_out', path = `/conversations/${id}`, again = () => Promise.all([loadConv(id), loadList(), loadMetrics()]);
 
-  part(box.bar, [id, c.status, c.outcome, c.lang], () => {
-    const take = el('button', { className: human ? '' : 'primary', textContent: human ? 'Give back to agent' : 'Take over' }); take.onclick = () => act(take, async () => { await api(`${path}/${human ? 'release' : 'takeover'}`, 'POST', {}); await again(); if (!human) $('reply')?.focus(); });
+  const atEnd = fresh || box.log.scrollHeight - box.log.scrollTop - box.log.clientHeight < 60; // measured before anything below changes the height
+  part(box.bar, [id, c.status, c.outcome, c.lang, c.desk, M?.me], () => {
+    const mine = human && !other, take = el('button', { className: mine ? '' : other ? '' : 'primary', textContent: mine ? 'Give back to agent' : other ? `Take over from ${other}` : 'Take over' });
+    take.onclick = () => act(take, async () => {
+      if (other && !(await confirmBox(`Take this chat from ${other}?`, `${other} may be writing to this customer right now. Ask first if you can.`, 'Take over'))) return;
+      await api(`${path}/${mine ? 'release' : 'takeover'}`, 'POST', { force: Boolean(other) }); await again(); if (!mine) $('reply')?.focus();
+    });
     const back = el('button', { id: 'back', textContent: 'Back' }); back.onclick = () => { location.hash = 'queue'; };
-    return [back, el('div', { className: 'grow' }, el('h2', { textContent: c.customer.name }), el('div', { className: 'meta', textContent: `${c.brand}, ${REASON[c.reason] ?? c.reason}, ${LANG[c.lang]}` })), el('span', { className: 'tag ' + c.status, textContent: c.status === 'resolved' ? OUTCOME[c.outcome] ?? 'Resolved' : STATUS[c.status] }), !out && take];
+    return [back, el('div', { className: 'grow' }, el('h2', { textContent: c.customer.name }), el('div', { className: 'meta', textContent: `${c.brand}, ${REASON[c.reason] ?? c.reason}, ${LANG[c.lang]}` })), el('span', { className: 'tag ' + c.status, textContent: tagText(c) }), !out && take];
   });
   part(box.why, [c.needs_ops, human], () => c.needs_ops ? el('p', { className: 'why' }, el('b', { textContent: human ? 'Handed over because: ' : 'Needs you: ' }), c.needs_ops) : []);
-  const atEnd = fresh || box.log.scrollHeight - box.log.scrollTop - box.log.clientHeight < 60;
-  if (part(box.log, [id, c.messages], () => { let d = ''; return c.messages.flatMap((m) => { const x = new Date(m.at).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }), mark = x !== d && el('div', { className: 'daymark', textContent: x }); d = x; return [mark, el('div', { className: 'msg ' + m.role }, m.text, el('small', { textContent: `${{ customer: 'Customer', agent: 'Agent', ops: 'Desk' }[m.role]}, ${clock(m.at)}` }))].filter(Boolean); }); }) && atEnd || fresh) box.log.scrollTop = 1e9;
-  part(box.compose, [id, human, out], () => compose(path, human, out, again));
+  part(box.log, [id, c.messages], () => { let d = ''; return c.messages.flatMap((m) => { const x = new Date(m.at).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }), mark = x !== d && el('div', { className: 'daymark', textContent: x }); d = x; return [mark, el('div', { className: 'msg ' + m.role }, m.text, el('small', { textContent: `${{ customer: 'Customer', agent: 'Agent', ops: m.who ?? 'Desk' }[m.role]}, ${clock(m.at)}` }))].filter(Boolean); }); });
+  part(box.compose, [id, human, out, other], () => compose(path, human, out, again, other));
+  if (atEnd) box.log.scrollTop = 1e9; // last, because the reply box makes the messages area shorter
 
   const d = c.draft, a = c.address, facts = (rows) => el('dl', { className: 'facts' }, ...rows.filter((r) => r && r[1]).flatMap(([k, v]) => [el('dt', { textContent: k }), el('dd', {}, v)]));
   const known = [c.booked && ['Booked', `${dayName(c.booked.date)}, ${c.booked.slot}`], c.returning && ['Return', 'Confirmed in the TMS'], (d.date || d.slot) && ['Wants', [d.date && dayName(d.date), d.slot].filter(Boolean).join(', ')], (d.line1 || d.pincode) && ['Address', [d.line1, d.landmark && `near ${d.landmark}`, d.pincode].filter(Boolean).join(', ')],
@@ -135,8 +148,9 @@ const loadConv = latest((id) => (id ? api('/conversations/' + id) : null), (c, i
   part(side.acts, [id, out, c.returning, c.open_slots], () => (out ? [el('h3', { textContent: 'Customer opted out' }), el('p', { className: 'meta', textContent: 'Do not message or book anything for this customer.' })] : actions(c, path, again)));
   part(side.tl, [id, c.timeline], () => [el('h3', { textContent: 'Timeline' }), el('ol', { className: 'tl' }, ...c.timeline.toReversed().map((e) => el('li', { className: KEY.has(e.type) ? 'key' : WARN.has(e.type) ? 'warn' : '' }, (EVENTS[e.type] ?? (() => e.type.replaceAll('_', ' ')))(e.detail), el('div', { className: 'meta', textContent: time(e.type === 'ndr_received' && Date.parse(e.detail.attempted_at) || e.at) }))))]);
 });
-function compose(path, human, out, again) {
+function compose(path, human, out, again, other) {
   if (out) return [];
+  if (other) return el('div', { className: 'compose' }, el('div', { className: 'hand', textContent: `${other} is answering this customer.` }));
   if (!human) return el('div', { className: 'compose' }, el('div', { className: 'hand', textContent: C.status === 'needs_ops' ? 'This customer is waiting for a person. Take over to write to them.' : 'The agent answers this chat. Take over to write yourself.' }));
   const t = el('textarea', { id: 'reply', rows: 2, maxLength: 2000, placeholder: 'Write to the customer' }), b = el('button', { className: 'primary', textContent: 'Send' }), s = el('select', {}, el('option', { value: '', textContent: 'Ready answers in the customer’s language' }), ...C.canned.map((x) => el('option', { value: x.label, textContent: x.label })));
   t.setAttribute('aria-label', 'Write to the customer'); s.setAttribute('aria-label', 'Ready answers');
@@ -146,7 +160,11 @@ function compose(path, human, out, again) {
   return el('div', { className: 'compose' }, s, el('div', {}, t, b));
 }
 function actions(c, path, again) {
-  const go = async (body) => { const { result: r } = await api(path + '/action', 'POST', body); toast({ done: body.action === 'opt-out' ? 'Opted out. We will not message this customer again.' : 'Saved in the TMS.', queued: 'The TMS is slow. It will be saved as soon as it answers.', conflict: 'Not saved: the TMS already has something else for this shipment. Check the TMS.', opted_out: 'Not saved: the customer has opted out.' }[r] ?? `Not saved: ${r}`); await again(); };
+  const go = async (body) => {
+    const { result: r, tms: has } = await api(path + '/action', 'POST', body);
+    if (r === 'conflict' && has && body.action === 'reattempt' && await confirmBox('Replace the booking in the TMS?', `Somebody has booked ${dayName(has.date)}, ${has.slot} for this customer in the TMS. Your booking for ${dayName(body.date)}, ${body.slot} would replace it.`, 'Replace it')) return go({ ...body, over: has });
+    toast({ done: body.action === 'opt-out' ? 'Opted out. We will not message this customer again.' : 'Saved in the TMS.', queued: 'The TMS is slow. It will be saved as soon as it answers.', conflict: 'Not saved: the TMS already has something else for this shipment. Check the TMS.', opted_out: 'Not saved: the customer has opted out.' }[r] ?? `Not saved: ${r}`); await again();
+  };
   const form = (title, button, cls, fields, body, sure) => { const b = el('button', { className: cls, textContent: button }), f = el('form', {}, ...fields, b); f.onsubmit = (e) => { e.preventDefault(); act(b, async () => { if (!sure || (await confirmBox(...sure))) await go(body()); }); }; const x = el('details', { className: 'act' }, el('summary', { textContent: title }), f); x.name = 'act'; return x; };
   const lab = (t, i) => el('label', {}, t, i), inp = (value, o = {}) => el('input', { value: value ?? '', required: true, maxLength: 200, ...o }), note = (t) => el('p', { className: 'meta', textContent: t }), d = c.draft, a = c.address;
   const day = el('select', {}, ...c.open_slots.map((s) => el('option', { value: s.date, textContent: dayName(s.date) }))), slot = el('select');
@@ -154,7 +172,7 @@ function actions(c, path, again) {
   if (c.open_slots.some((s) => s.date === d.date)) day.value = d.date; slots(); day.onchange = slots;
   const line = inp(d.line1 ?? a.line1, { minLength: 5 }), mark = inp(d.landmark ?? a.landmark, { required: false }), city = inp(a.city), pin = inp(d.pincode ?? a.pincode, { pattern: '[1-9][0-9]{5}', inputMode: 'numeric', title: '6 digits' });
   const tms = el('p', { className: 'meta' }), chk = el('button', { textContent: 'Check the TMS now' });
-  chk.onclick = () => act(chk, async () => { const s = await api(path + '/tms'); tms.textContent = `${s.status.replaceAll('_', ' ').toLowerCase()}${s.next_attempt ? `, ${dayName(s.next_attempt.date)} ${s.next_attempt.slot}` : ''}, ${s.payment_mode.replaceAll('_', ' ').toLowerCase()}, ${s.address.line1}, ${s.address.pincode}`; });
+  chk.onclick = () => act(chk, async () => { const s = await api(path + '/tms'); tms.textContent = `${s.status.replaceAll('_', ' ').toLowerCase()}${s.next_attempt ? `, ${dayName(s.next_attempt.date)} ${s.next_attempt.slot}` : ''}, ${s.payment_mode.replaceAll('_', ' ').toLowerCase()}, ${s.address.line1}, ${s.address.pincode}`; await again(); });
   return [el('h3', { textContent: 'Fix it yourself' }), note('Each one is saved in the TMS, and the customer is told.'), el('div', { style: 'height:8px' }),
     !c.returning && form('Book a delivery', 'Book delivery', 'primary', [el('div', { className: 'two' }, lab('Day', day), lab('Time', slot))], () => ({ action: 'reattempt', date: day.value, slot: slot.value })),
     !c.returning && form('Correct the address', 'Save address', 'primary', [lab('House number and street', line), lab('Landmark', mark), el('div', { className: 'two' }, lab('City', city), lab('Pincode', pin))], () => ({ action: 'address', line1: line.value, landmark: mark.value, city: city.value, pincode: pin.value.trim() })),
@@ -165,18 +183,18 @@ function actions(c, path, again) {
 }
 
 // ---------- Not contacted ----------
-const loadWaiting = latest(() => api('/waiting?' + new URLSearchParams({ q: $('wq').value, reason: $('w-reason').value, brand: $('w-brand').value, offset })), ({ rows, total }) => {
+const loadWaiting = latest(() => api('/waiting?' + new URLSearchParams({ q: $('wq').value, reason: $('w-reason').value, brand: $('w-brand').value, state: $('w-state').value, offset })), ({ rows, total }) => {
   if (!rows.length && total && offset) { offset = 0; return loadWaiting(); }
   $('waiting-count').textContent = total ? `${num(offset + 1)} to ${num(offset + rows.length)} of ${num(total)}` : ''; $('w-prev').disabled = !offset; $('w-next').disabled = offset + rows.length >= total;
-  part($('waiting-rows'), rows, () => rows.length ? rows.map((r) => {
+  part($('waiting-rows'), [rows, $('w-state').value], () => rows.length ? rows.map((r) => {
     const b = el('button', { textContent: 'Start chat' }); b.setAttribute('aria-label', `Start chat with ${r.customer_name}`);
     b.onclick = () => act(b, async () => {
       const start = (force) => api('/contact/' + encodeURIComponent(r.awb), 'POST', { force }); let c;
       try { c = await start(false); } catch (e) { if (e.code !== 'QUIET' || !(await confirmBox('Message this customer now?', e.message, 'Message now'))) { if (e.code !== 'QUIET') { loadWaiting(); throw e; } return; } c = await start(true); }
       location.hash = 'queue/' + c.id;
     });
-    return el('tr', {}, el('td', {}, el('b', { textContent: r.customer_name }), el('div', { className: 'meta', textContent: `${r.awb}, ${r.city}` })), el('td', { textContent: r.brand }), el('td', {}, REASON[r.reason] ?? r.reason, el('div', { className: 'meta', textContent: r.remark })), el('td', { className: 'num', textContent: inr(r.amount) }), el('td', {}, `${since(r.attempted_at)} ago`, el('div', { className: 'meta', textContent: `attempt ${r.attempt_no}` })), el('td', { className: 'num' }, b));
-  }) : [el('tr', {}, el('td', { colSpan: 6 }, el('p', { className: 'empty', textContent: M?.pilot.on === false ? 'No TMS key is set.' : $('wq').value || $('w-reason').value || $('w-brand').value ? 'Nothing matches your search and filters.' : 'Every failed delivery has been contacted.' })))]);
+    return el('tr', {}, el('td', {}, el('b', { textContent: r.customer_name }), el('div', { className: 'meta', textContent: `${r.awb}, ${r.city}` })), el('td', { textContent: r.brand }), el('td', {}, REASON[r.reason] ?? r.reason, el('div', { className: 'meta', textContent: r.remark })), el('td', { className: 'num', textContent: inr(r.amount) }), el('td', {}, `${since(r.attempted_at)} ago`, el('div', { className: 'meta', textContent: `attempt ${r.attempt_no}` })), el('td', { className: 'num' }, $('w-state').value ? el('span', { className: 'meta skipwhy', textContent: r.why ?? 'Not contacted' }) : b));
+  }) : [el('tr', {}, el('td', { colSpan: 6 }, el('p', { className: 'empty', textContent: M?.pilot.on === false ? 'No TMS key is set.' : $('wq').value || $('w-reason').value || $('w-brand').value ? 'Nothing matches your search and filters.' : $('w-state').value ? 'Nobody was skipped.' : 'Every failed delivery has been contacted.' })))]);
 });
 
 // ---------- Performance ----------
@@ -191,10 +209,10 @@ const loadReport = latest(() => api('/report?' + new URLSearchParams({ days: $('
     const top = r.handoffs[0]?.n;
     return [el('div', { className: 'lead' },
       el('div', { className: 'hero' }, el('b', { textContent: num(r.rescued) }), el('p', { textContent: r.rescued === 1 ? 'delivery rescued' : 'deliveries rescued' }), el('p', { textContent: `Orders worth ${inr(r.order_value_inr)}. If they arrive, brands avoid about ${inr(r.freight_inr)} in return freight.` })),
-      el('div', {}, el('h3', { textContent: 'From first message to rescue' }), el('dl', { className: 'steps' }, ...[['Contacted', r.contacted], ['Replied', r.replied], ['Resolved', r.resolved], ['Rescued', r.rescued]].map(([k, n]) => el('div', {}, el('dt', { textContent: k }), el('dd', {}, ...bar(n, r.contacted, k === 'Contacted' ? num(n) : `${num(n)} (${pct(n, r.contacted)}%)`))))), el('p', { className: 'note', textContent: `Confirmed returns: ${num(r.rto)}. Opt-outs: ${num(r.opted_out)}. With the desk now: ${num(r.with_desk)}.` }))),
+      el('div', {}, el('h3', { textContent: 'From first message to rescue' }), el('dl', { className: 'steps' }, ...[['Contacted', r.contacted], ['Replied', r.replied], ['Resolved', r.resolved], ['Rescued', r.rescued]].map(([k, n]) => el('div', {}, el('dt', { textContent: k }), el('dd', {}, ...bar(n, r.contacted, k === 'Contacted' ? num(n) : `${num(n)} (${pct(n, r.contacted)}%)`))))), el('p', { className: 'note', textContent: `Confirmed returns: ${num(r.rto)}. Opt-outs: ${num(r.opted_out)}. With the desk now: ${num(r.with_desk)}.${r.failed_again ? ` Booked, but failed again (not counted as rescued): ${num(r.failed_again)}.` : ''}` }))),
     el('div', {}, el('h3', { textContent: 'Pilot targets' }), el('div', { className: 'scroll' }, el('table', {}, head(['Measure'], ['Now', 1], ['Target', 1], ['Status']), el('tbody', {},
       target('First message within 30 minutes of the failure' + (r.late_not_contacted ? ` (${num(r.late_not_contacted)} are late and still waiting)` : ''), r.contacted_in_time_pct === null ? null : `${Math.round(r.contacted_in_time_pct)}%`, '100%', r.contacted_in_time_pct === null ? null : r.contacted_in_time_pct >= 99.5),
-      target('Customers who reply', `${pct(r.replied, r.contacted)}%`, 'above 35%, the desk by phone', r.replied / r.contacted > 0.35),
+      target('Customers who reply', `${pct(r.replied, r.contacted)}%`, 'above 50% (desk by phone: 35%)', r.replied / r.contacted > 0.5),
       target('Time to resolve, median', r.median_minutes === null ? null : span(r.median_minutes), 'under 2 h', r.median_minutes === null ? null : r.median_minutes < 120),
       target('Cost per rescue', r.cost_per_rescue_inr === null ? null : `₹${r.cost_per_rescue_inr.toFixed(2)}`, 'under ₹10', r.cost_per_rescue_inr === null ? null : r.cost_per_rescue_inr < 10)))),
       r.calls.made ? el('p', { className: 'note', textContent: `Phone calls: ${num(r.calls.made)} made, ${num(r.calls.answered)} picked up, ${num(r.calls.booked)} booked a delivery, ${num(r.calls.returned)} confirmed a return. They cost ${inr(r.calls.cost_inr)}.` }) : null,
@@ -231,15 +249,15 @@ async function poll() {
   if ($('app').hidden || document.hidden) return;
   try { await loadMetrics(); if (tab !== 'brands') await LOAD[tab](); } catch (e) { if (e.status !== 401) { $('sync').className = 'bad'; $('sync').textContent = e.status === 0 ? 'No connection to the server. Trying again.' : e.message; } }
 }
-function signedOut() { $('app').hidden = true; $('login').hidden = false; $('pw').focus(); }
+function signedOut() { $('app').hidden = true; $('login').hidden = false; $('who').value ||= localStorage.getItem('desk-name') ?? ''; $($('who').value ? 'pw' : 'who').focus(); }
 for (const [s, o] of [['f-reason', REASON], ['w-reason', REASON], ['f-lang', LANG]]) $(s).append(...Object.entries(o).map(([v, t]) => el('option', { value: v, textContent: t })));
 const later = (fn) => { let t; return () => { clearTimeout(t); t = setTimeout(() => fn().catch((e) => toast(e.message)), 200); }; };
-document.querySelectorAll('.views button').forEach((b) => (b.onclick = () => { view = b.dataset.view; viewPicked = true; loadList().catch((e) => toast(e.message)); }));
+document.querySelectorAll('.views button').forEach((b) => (b.onclick = () => { view = b.dataset.view; viewPicked = true; limit = 200; loadList().catch((e) => toast(e.message)); }));
 for (const id of ['f-reason', 'f-brand', 'f-lang', 'f-channel']) $(id).onchange = later(loadList);
-$('q').oninput = later(loadList); const fromStart = later(() => { offset = 0; return loadWaiting(); }); $('wq').oninput = $('w-reason').onchange = $('w-brand').onchange = fromStart;
+$('q').oninput = later(loadList); const fromStart = later(() => { offset = 0; return loadWaiting(); }); $('wq').oninput = $('w-reason').onchange = $('w-brand').onchange = $('w-state').onchange = fromStart;
 const page = (n) => { offset = Math.max(0, offset + n); $('waiting').scrollTop = 0; loadWaiting().catch((e) => toast(e.message)); }; $('w-prev').onclick = () => page(-50); $('w-next').onclick = () => page(50);
 $('p-days').onchange = $('p-brand').onchange = () => { $('report').setAttribute('aria-busy', 'true'); loadReport().catch((e) => toast(e.message)); };
-$('login').onsubmit = async (e) => { e.preventDefault(); $('login-err').textContent = ''; try { await api('/login', 'POST', { password: $('pw').value }); $('pw').value = ''; await boot(); } catch (x) { $('login-err').textContent = x.message; } };
+$('login').onsubmit = async (e) => { e.preventDefault(); $('login-err').textContent = ''; try { const name = $('who').value.trim(); await api('/login', 'POST', { password: $('pw').value, name }); localStorage.setItem('desk-name', name); $('pw').value = ''; await boot(); } catch (x) { $('login-err').textContent = x.message; } };
 $('logout').onclick = () => act($('logout'), async () => { await api('/logout', 'POST', {}); location.hash = ''; signedOut(); });
 addEventListener('hashchange', () => { if (!$('app').hidden) route(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });

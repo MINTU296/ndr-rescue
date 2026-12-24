@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS writes (
 CREATE INDEX IF NOT EXISTS wr_awb ON writes(tenant, awb, id);
 CREATE TABLE IF NOT EXISTS opt_outs (tenant TEXT NOT NULL, phone_hash TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (tenant, phone_hash));
 CREATE TABLE IF NOT EXISTS brand_config (brand TEXT PRIMARY KEY, json TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, name TEXT NOT NULL, password TEXT NOT NULL, expires_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS calls (
   id TEXT PRIMARY KEY, conv TEXT NOT NULL, kind TEXT NOT NULL, phone_hash TEXT NOT NULL, lang TEXT NOT NULL, sid TEXT,
@@ -54,6 +55,9 @@ const addColumn = (table: string, col: string, def: string) => {
   return false;
 };
 addColumn('messages', 'handled', 'INTEGER NOT NULL DEFAULT 1'); // 0 = a customer message the agent has not answered yet
+addColumn('messages', 'who', 'TEXT'); // which person at the desk wrote it; customers never see this
+addColumn('conversations', 'desk', 'TEXT'); // the person at the desk who has this chat
+addColumn('writes', 'over', 'TEXT'); // the booking in the TMS that the desk has agreed to replace
 addColumn('writes', 'result', 'TEXT');
 if (addColumn('writes', 'told', 'INTEGER NOT NULL DEFAULT 1')) db.exec(`UPDATE writes SET told = 0 WHERE status = 'pending'`); // 0 = the conversation does not know the result yet
 db.exec(`CREATE INDEX IF NOT EXISTS msg_open ON messages(id) WHERE handled = 0; CREATE INDEX IF NOT EXISTS wr_open ON writes(id) WHERE told = 0 OR status = 'pending';`);
@@ -115,6 +119,8 @@ export function upsertShipment(tenant: string, n: Ndr): boolean {
        ON CONFLICT(tenant, awb) DO UPDATE SET ndr_id = excluded.ndr_id, reason = excluded.reason,
          attempted_at = excluded.attempted_at, ndr = excluded.ndr, outreach = 'pending'`,
     tenant, n.awb, n.ndr_id, n.brand, n.reason_code, n.attempted_at, n.customer.name, phoneHash(n.customer.phone), JSON.stringify(n), Date.now());
+  // The delivery we had booked has failed as well, so it was no rescue.
+  if (old) run(`UPDATE conversations SET outcome = 'failed_again' WHERE tenant = ? AND awb = ? AND channel = 'web' AND outcome = 'reattempt'`, tenant, n.awb);
   addEvent(tenant, n.awb, null, 'ndr_received', { reason: n.reason_code, remark: n.courier_remark, attempt_no: n.attempt_no, attempted_at: n.attempted_at });
   return true;
 }

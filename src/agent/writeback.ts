@@ -18,6 +18,8 @@ export type WriteResult = (Outcome & { id: number }) | { kind: 'queued' }; // qu
 const RETRY_LATER_MS = 30_000;
 const GIVE_UP_AFTER_MS = 6 * 3600_000;
 const SAME_ADDRESS_MS = 10 * 60_000;
+/** The TMS accepts nothing after an opt-out. So what the customer confirmed before STOP goes first, but STOP waits no longer than this. We ourselves stop writing to them at once. */
+const OPT_OUT_WAITS_MS = 10 * 60_000;
 const OUTBOX_PARALLEL = 6;
 const clients = new Map<string, TmsClient>();
 export function clientFor(tenant: string): TmsClient {
@@ -49,9 +51,9 @@ export async function within<T>(ms: number, p: Promise<T>): Promise<T> {
   try { return await Promise.race([p, new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error('took too long')), ms); })]); } finally { clearTimeout(timer); }
 }
 
-/** Does a later decision make an earlier one pointless? Evening, then morning: only morning counts. STOP ends everything. */
+/** Does a later decision make an earlier one pointless? Evening, then morning: only morning counts. STOP ends the messages, not what was confirmed before it. */
 const isBooking = (a: string) => a === 'reattempt' || a === 'rto';
-const replaces = (later: string, earlier: string) => (later === 'opt-out' ? earlier !== 'opt-out' : (isBooking(later) && isBooking(earlier)) || (later === 'address' && earlier === 'address'));
+const replaces = (later: string, earlier: string) => (isBooking(later) && isBooking(earlier)) || (later === 'address' && earlier === 'address');
 
 /**
  * The only path that writes to the TMS.
@@ -60,14 +62,16 @@ const replaces = (later: string, earlier: string) => (later === 'opt-out' ? earl
  * 2. The key contains a revision (how many of these writes came before). Without it, changing
  *    evening -> morning -> evening would replay the first "evening" and leave the TMS on morning.
  * 3. During an outage only the customer's last decision is sent, and no slot goes out while their new address
- *    is unsettled or was refused.
- * 4. Bookings and returns read the shipment first, so we never book over the human desk.
+ *    is unsettled or was refused. A payment link that fails holds nothing else back.
+ * 4. Bookings and returns read the shipment first, so we never book over somebody else's booking. Only the desk
+ *    can do that, and only over the booking it was shown (`over`).
  * 5. If the TMS needs longer than `waitMs` the caller gets 'queued'. The write carries on, and the
  *    conversation hears the result from untold().
  */
-export async function executeWrite(tenant: string, awb: string, conv: string | null, action: Action, body: Record<string, unknown>, waitMs = 600_000): Promise<WriteResult> {
+export async function executeWrite(tenant: string, awb: string, conv: string | null, action: Action, body: Record<string, unknown>, waitMs = 600_000, over?: { date: string; slot: string }): Promise<WriteResult> {
   const plan = saveIntent(tenant, awb, conv, action, canonical(body));
   if (plan.known) return plan.known;
+  if (over) run('UPDATE writes SET over = ? WHERE id = ?', JSON.stringify({ date: over.date, slot: over.slot }), plan.id);
   const work = withLock(`w:${tenant}:${awb}`, () => settle(tenant, awb, plan.id));
   work.catch((e) => log.error('write_failed', { awb, action, why: (e as Error).message }));
   const late = Symbol(); let timer: NodeJS.Timeout | undefined;
@@ -108,19 +112,33 @@ export function waitingBooking(tenant: string, awb: string): { action: 'reattemp
   return w ? { action: w.action, ...summary(w.action, JSON.parse(w.body)) } : null;
 }
 
+/** A decision made after this one that counts instead of it: already in the TMS, or on its way. */
+export const overtakenBy = (id: number): { action: Action; status: 'pending' | 'done' } | null => {
+  const w = get('SELECT tenant, awb, action FROM writes WHERE id=?', id)!;
+  return all(`SELECT action, status FROM writes WHERE tenant=? AND awb=? AND id > ? AND status IN ('pending','done') ORDER BY id DESC`, w.tenant, w.awb, id).find((x) => replaces(x.action, w.action)) as any ?? null;
+};
+/** Must `w` wait for `other`, which is not settled either? */
+const waitsFor = (w: any, other: any, now: number) =>
+  (w.action === 'reattempt' && other.action === 'address') || (w.action === 'opt-out' && other.action !== 'opt-out' && now - w.created_at < OPT_OUT_WAITS_MS);
+
 /** Sends what is waiting for one shipment, until write `id` is settled (or everything, without an id). Call it while holding the shipment's lock. */
 async function settle(tenant: string, awb: string, id: number | null, priority: Priority = 'write', now = Date.now()): Promise<WriteResult> {
+  const failed = new Set<number>(); // in this round
   for (;;) {
     const mine = id === null ? null : get('SELECT status, result, error FROM writes WHERE id=?', id)!;
     if (mine && mine.status !== 'pending') return mine.status === 'replaced' ? { kind: 'queued' } : { ...outcomeOf(mine), id: id! };
-    const open = pending(tenant, awb), w = open[0];
+    const open = pending(tenant, awb), old = open.find((w) => open.some((x) => x.id > w.id && replaces(x.action, w.action)));
+    if (old) { replace(old, open.find((x) => x.id > old.id && replaces(x.action, old.action))); continue; }
+    // Failed moments ago: leave it to the outbox rather than make the customer wait again.
+    const w = open.find((x) => x.next_try_at <= now && !failed.has(x.id) && !open.some((o) => o !== x && waitsFor(x, o, now)));
     if (!w) return { kind: 'queued' };
-    const by = open.find((x) => x.id > w.id && replaces(x.action, w.action));
-    if (by) { replace(w, by); continue; }
-    if (w.next_try_at > now) return { kind: 'queued' }; // it failed moments ago: leave it to the outbox rather than make the customer wait again
-    const tooOld = now - w.created_at > GIVE_UP_AFTER_MS && w.action !== 'opt-out';
-    const r = tooOld ? finish(w, 'rejected', { kind: 'rejected', code: 'GAVE_UP' }, 'GAVE_UP') : await send(w, priority);
-    if (r.kind === 'queued') return r;
+    let r = await send(w, priority);
+    if (r.kind === 'queued') {
+      failed.add(w.id);
+      if (now - w.created_at <= GIVE_UP_AFTER_MS || w.action === 'opt-out') continue;
+      addEvent(tenant, awb, w.conv, 'tms_write_rejected', { action: w.action, code: 'GAVE_UP' });
+      r = finish(w, 'rejected', { kind: 'rejected', code: 'GAVE_UP' }, 'GAVE_UP');
+    }
     if (w.action === 'address' && r.kind === 'rejected') for (const x of pending(tenant, awb).filter((p) => p.action === 'reattempt')) {
       addEvent(tenant, awb, x.conv, 'tms_write_rejected', { action: 'reattempt', code: 'ADDRESS_NOT_SAVED' });
       finish(x, 'rejected', { kind: 'rejected', code: 'ADDRESS_NOT_SAVED' }, 'ADDRESS_NOT_SAVED'); markTold(x.id); // the customer hears about the address
@@ -130,7 +148,7 @@ async function settle(tenant: string, awb: string, id: number | null, priority: 
 /** The customer decided something else before this one was settled. It may have reached the TMS, so send() counts it as ours. */
 function replace(w: any, by: any) {
   run(`UPDATE writes SET status='replaced', told=1, done_at=? WHERE id=?`, Date.now(), w.id);
-  if (by.action !== 'opt-out') run('UPDATE writes SET next_try_at = MAX(next_try_at, ?) WHERE id=?', w.next_try_at, by.id);
+  run('UPDATE writes SET next_try_at = MAX(next_try_at, ?) WHERE id=?', w.next_try_at, by.id);
   addEvent(w.tenant, w.awb, w.conv, 'tms_write_replaced', { action: w.action, ...summary(w.action, JSON.parse(w.body)) });
 }
 
@@ -156,6 +174,7 @@ async function send(w: any, priority: Priority = 'write'): Promise<WriteResult> 
       // Ours: the last booking we saved, and any we dropped after it that may have arrived all the same.
       const ours = all(`SELECT body FROM writes WHERE tenant=?1 AND awb=?2 AND action='reattempt' AND status IN ('done','replaced')
         AND id >= COALESCE((SELECT MAX(id) FROM writes WHERE tenant=?1 AND awb=?2 AND action='reattempt' AND status='done'), 0)`, tenant, awb).map((x) => JSON.parse(x.body));
+      if (w.over) ours.push(JSON.parse(w.over));
       const bookedElsewhere = cur && !ours.some((o) => o.date === cur.date && o.slot === cur.slot);
       if (bookedElsewhere || /RTO|RETURN|DELIVERED|CANCEL/.test(s.status)) {
         addEvent(tenant, awb, conv, 'tms_write_skipped', { action, tms_status: s.status, next_attempt: cur });

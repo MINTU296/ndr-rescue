@@ -10,8 +10,9 @@ const where = (s: Scope): [string, unknown[]] => {
   return [w.join(' AND '), p];
 };
 const COUNTS = `COUNT(*) AS contacted, COALESCE(SUM(c.last_customer_at IS NOT NULL),0) AS replied, COALESCE(SUM(c.status = 'resolved' OR c.outcome IN ('reattempt','rto')),0) AS resolved,
-  COALESCE(SUM(c.outcome = 'reattempt'),0) AS rescued, COALESCE(SUM(c.outcome = 'rto'),0) AS rto, COALESCE(SUM(c.status = 'opted_out'),0) AS opted_out, COALESCE(SUM(c.status IN ('needs_ops','human')),0) AS with_desk`;
-const median = (x: number[]) => (x.length ? x[Math.floor((x.length - 1) / 2)]! : null);
+  COALESCE(SUM(c.outcome = 'reattempt'),0) AS rescued, COALESCE(SUM(c.outcome = 'failed_again'),0) AS failed_again, COALESCE(SUM(c.outcome = 'rto'),0) AS rto, COALESCE(SUM(c.status = 'opted_out'),0) AS opted_out, COALESCE(SUM(c.status IN ('needs_ops','human')),0) AS with_desk`;
+/** Of a sorted list. */
+export const median = (x: number[]) => (x.length ? (x[Math.floor((x.length - 1) / 2)]! + x[Math.floor(x.length / 2)]!) / 2 : null);
 export const CONTACT_TARGET_MIN = 30;
 
 /** "Rescued" = a new delivery is booked in the TMS, not yet delivered. */
@@ -23,7 +24,7 @@ export function metrics(scope: Scope = {}, tenant = '') {
     FROM calls k JOIN conversations c ON c.id = k.conv WHERE ${W} AND COALESCE(k.result,'') != 'failed'`, ...p)!;
   const cost = (r.llm_inr ?? 0) + r.contacted * config.channelCostInr + calls.cost_inr;
   return {
-    contacted: r.contacted, replied: r.replied, resolved: r.resolved, rescued: r.rescued, rto: r.rto, opted_out: r.opted_out, with_desk: r.with_desk,
+    contacted: r.contacted, replied: r.replied, resolved: r.resolved, rescued: r.rescued, failed_again: r.failed_again, rto: r.rto, opted_out: r.opted_out, with_desk: r.with_desk,
     rescued_pct: r.contacted ? (100 * r.rescued) / r.contacted : null, median_minutes: median(mins),
     cost_inr: cost, cost_per_rescue_inr: r.rescued ? cost / r.rescued : null, llm_calls: r.llm_calls ?? 0, calls,
     waiting: get(`SELECT COUNT(*) AS n FROM shipments WHERE tenant = ? AND outreach = 'pending'`, tenant)!.n,

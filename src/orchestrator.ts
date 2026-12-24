@@ -68,7 +68,7 @@ export async function contact(tenant: string, awb: string) {
     // One extra read per customer: never message someone who opted out elsewhere or is already booked.
     const ship = await clientFor(tenant).getShipment(awb, 'background');
     if (ship.opted_out) { done('suppressed'); addEvent(tenant, awb, null, 'not_contacted', { why: 'opted out in the TMS' }); return null; }
-    if (ship.status !== 'NDR') { done('skipped'); addEvent(tenant, awb, null, 'not_contacted', { why: `TMS status is ${ship.status}` }); return null; }
+    if (ship.status !== 'NDR') { done('skipped'); addEvent(tenant, awb, null, 'not_contacted', { why: ship.next_attempt ? `already booked in the TMS for ${ship.next_attempt.date}, ${ship.next_attempt.slot}` : /RTO/.test(ship.status) ? 'already being returned' : `TMS status is ${ship.status}` }); return null; }
     if (!(await supersede(tenant, awb))) { done('contacted'); return null; }
     return tx(() => { done('contacted'); return startConversation(tenant, JSON.parse(s.ndr) as Ndr, 'web', ship); }); // together, so a crash cannot greet twice
   });

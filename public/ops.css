@@ -33,7 +33,7 @@ a{color:var(--accent)}
 nav{display:grid;gap:2px}nav a{display:flex;justify-content:space-between;align-items:center;gap:8px;color:var(--rail-ink);text-decoration:none;padding:9px 10px;border-radius:7px}
 nav a:hover{background:var(--rail-on)}nav a[aria-current]{background:var(--rail-on);font-weight:600}
 .count{background:var(--need-dot);color:#1c0e00;font-size:12px;font-weight:700;padding:1px 7px;border-radius:9px}.count.quiet{background:none;color:var(--rail-soft);font-weight:400;padding:0;font-size:13px}
-.foot{margin-top:auto;padding:0 10px;display:grid;gap:10px;font-size:13px;color:var(--rail-soft);justify-items:start}.foot .bad{color:#ffb4a8}
+.skipwhy{display:inline-block;max-width:200px;white-space:normal}.foot{margin-top:auto;padding:0 10px;display:grid;gap:10px;font-size:13px;color:var(--rail-soft);justify-items:start}.foot .bad{color:#ffb4a8}
 
 #queue{display:grid;grid-template-columns:320px minmax(0,1fr) 330px;min-height:0;height:100dvh}
 #list-pane{border-right:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;min-height:0}

@@ -5,6 +5,7 @@ export function clean(s: string): string {
   return s
     .normalize('NFC')
     .replace(/[\u200B-\u200F\u2060\uFEFF]/g, '')
+    .replace(/[\uFF01-\uFF5E]/g, (d) => String.fromCharCode(d.charCodeAt(0) - 0xfee0)) // ＳＴＯＰ, as some keyboards write it
     .replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x0966))
     .replace(/[௦-௯]/g, (d) => String(d.charCodeAt(0) - 0x0be6))
     .replace(/[‘’`´]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, '-')

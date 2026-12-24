@@ -32,5 +32,5 @@ const bad = (await Promise.all(cases.map(async ([name, reason_code, language, tu
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name} (${n.awb}): ${s.timeline.map((e: any) => e.event).join(' > ')}${ok && !process.argv.includes('--show') ? '' : '\n' + log.join('\n')}`);
   return ok;
 }))).filter((x) => !x).length;
-console.log(bad ? `${bad} failed` : 'All passed against the live sandbox.');
+console.log(bad ? `${bad} failed` : `All passed against ${TMS}.`);
 process.exit(bad ? 1 : 0);

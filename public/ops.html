@@ -7,6 +7,7 @@
 <body>
 <form id="login" hidden>
   <img src="/static/icon.svg" width="40" height="40" alt=""><h1>Dellivery NDR desk</h1><p>Sign in to see failed deliveries and customer chats.</p>
+  <label for="who">Your name</label><input id="who" autocomplete="name" maxlength="30" placeholder="So others see which chats are yours">
   <label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" required>
   <button class="primary">Sign in</button><p id="login-err" role="alert"></p>
 </form>
@@ -24,6 +25,7 @@
       <p id="outreach-state"></p>
       <p id="phone-state"></p>
       <p id="sync" role="status"></p>
+      <p id="me"></p>
       <button id="logout" class="plain">Sign out</button>
     </div>
   </header>
@@ -51,7 +53,7 @@
 
   <main id="waiting" class="tab page" hidden>
     <div class="head"><div><h2>Not contacted yet</h2><p id="waiting-note"></p></div><button id="outreach"></button></div>
-    <div class="filterrow"><input id="wq" type="search" placeholder="Search name or AWB" aria-label="Search name or AWB"><select id="w-reason" aria-label="Failure reason"><option value="">All reasons</option></select><select id="w-brand" aria-label="Brand"><option value="">All brands</option></select></div>
+    <div class="filterrow"><input id="wq" type="search" placeholder="Name, AWB or full phone" aria-label="Search by name, AWB or full phone number"><select id="w-state" aria-label="Show"><option value="">Still to contact</option><option value="skipped">Skipped by the agent</option></select><select id="w-reason" aria-label="Failure reason"><option value="">All reasons</option></select><select id="w-brand" aria-label="Brand"><option value="">All brands</option></select></div>
     <div class="scroll"><table><thead><tr><th>Customer</th><th>Brand</th><th>Why it failed</th><th class="num">To collect</th><th>Failed</th><th><span class="sr">Action</span></th></tr></thead><tbody id="waiting-rows"></tbody></table></div>
     <div class="pager"><span id="waiting-count"></span><button id="w-prev">Previous</button><button id="w-next">Next</button></div>
   </main>

@@ -6,9 +6,12 @@ import { boot, NOW, type World } from '../eval/harness.ts';
 let w: World; let db: typeof import('../src/db.ts'); let wb: typeof import('../src/agent/writeback.ts'); let cfg: any;
 before(async () => { w = await boot(); db = await import('../src/db.ts'); wb = await import('../src/agent/writeback.ts'); cfg = (await import('../src/config.ts')).config; cfg.tmsMaxAttempts = 2; });
 beforeEach(() => { healthy(); w.t.now = NOW; });
-after(() => w.close());
+/** One TMS call that fails while the rest works, and an answer that takes its time. */
+let broken: RegExp | null = null, slow = 0; const real = globalThis.fetch;
+globalThis.fetch = (async (u: any, o: any) => { if (broken?.test(String(u))) return new Response('{}', { status: 500 }); const r = await real(u, o); if (slow && /\/reattempt$/.test(String(u))) await new Promise((y) => setTimeout(y, slow)); return r; }) as any;
+after(async () => { globalThis.fetch = real; await w.close(); });
 
-const healthy = () => { Object.assign(w.tms.faults, { error5xx: 0, loseResponse: 0, hang: 0, rateLimit: 0 }); };
+const healthy = () => { broken = null; slow = 0; Object.assign(w.tms.faults, { error5xx: 0, loseResponse: 0, hang: 0, rateLimit: 0 }); };
 const down = () => { w.tms.faults.error5xx = 1; };
 const losing = () => { w.tms.faults.loseResponse = 1; };
 const retry = async () => { db.run('UPDATE writes SET next_try_at = 0'); await w.orch.drainOutbox(); };
@@ -35,9 +38,41 @@ test('evening, then "cancel it": only the return is sent', async () => {
   const x = await open(); await x.say('tomorrow evening'); down(); await x.say('yes', 'cancel it, I dont want it', 'yes'); await recover();
   assert.deepEqual(x.tms(), ['RTO_CONFIRMED Customer does not want it']);
 });
-test('evening, then STOP: only the opt-out is sent', async () => {
-  const x = await open(); await x.say('tomorrow evening'); down(); await x.say('yes', 'STOP'); await recover();
-  assert.deepEqual(x.tms(), ['CUSTOMER_OPTED_OUT']); assert.equal(x.conv().status, 'opted_out');
+test('confirmed, then STOP: the booking goes first, because the TMS accepts nothing after an opt-out', async () => {
+  const x = await open(); await x.say('tomorrow evening'); down(); await x.say('yes', 'STOP'); const said = x.texts().length; await recover();
+  assert.deepEqual(x.tms(), [EVE, 'CUSTOMER_OPTED_OUT']); assert.equal(x.conv().status, 'opted_out'); assert.equal(x.conv().outcome, 'reattempt'); assert.equal(x.texts().length, said, 'not a word after STOP');
+  const y = await open(); await y.say('tomorrow evening'); down(); await y.say('STOP'); await recover(); assert.deepEqual(y.tms(), ['CUSTOMER_OPTED_OUT'], 'not confirmed, so not booked');
+});
+test('STOP does not wait for ever: after ten minutes it goes alone, and the timeline says what was not saved', async () => {
+  const x = await open(); await x.say('tomorrow evening'); broken = /reattempt/; await x.say('yes', 'STOP'); await retry(); assert.deepEqual(x.tms(), []);
+  db.run('UPDATE writes SET created_at = created_at - 660000 WHERE awb = ?', x.awb); await retry(); assert.deepEqual(x.tms(), ['CUSTOMER_OPTED_OUT']);
+  await recover(); await w.engine.tellSettled(); assert.equal(x.sh.next_attempt, null); assert.ok(db.get("SELECT 1 AS x FROM events WHERE awb = ? AND type = 'confirmed_not_saved'", x.awb)); assert.equal(x.conv().status, 'opted_out');
+});
+test('a payment call that keeps failing does not hold back the slot', async () => {
+  const x = await open({ reason_code: 'COD_NOT_READY' }); await x.say('pay online, come tomorrow evening'); broken = /payment-mode/; await x.say('yes'); await retry();
+  assert.deepEqual(x.tms(), [EVE]); broken = null; await recover(); assert.equal(x.sh.payment_mode, 'PREPAID_PENDING'); assert.match(x.texts().join('\n'), /is booked for/);
+});
+test('the pincode check fails and the TMS then refuses the pincode: we ask for another one', async () => {
+  const x = await open({ reason_code: 'ADDRESS_ISSUE' }); broken = /pincodes/; await x.say('Flat 2, Hill Road, near SBI ATM, 790001'); assert.match(await x.say('yes'), /do not deliver to pincode 790001/); broken = null;
+  await x.say('400050', 'yes'); assert.deepEqual(x.tms(), ['ADDRESS_UPDATED 400050']);
+});
+test('an outage of seven hours: the booking is still tried, and sent', async () => {
+  const x = await open(); await x.say('tomorrow evening'); down(); await x.say('yes'); db.run('UPDATE writes SET created_at = created_at - 25200000 WHERE awb = ?', x.awb); await recover();
+  assert.deepEqual(x.tms(), [EVE]); assert.equal(x.conv().status, 'resolved');
+  const y = await open(); await y.say('tomorrow evening'); down(); await y.say('yes'); db.run('UPDATE writes SET created_at = created_at - 25200000 WHERE awb = ?', y.awb); await retry(); await retry();
+  assert.equal(y.conv().status, 'needs_ops'); assert.match(y.conv().needs_ops!, /did not answer for hours: check there whether the new delivery was saved/);
+});
+test('a slow answer to an old decision never overwrites the newer one', async () => {
+  for (const [turns, tms, last, booked] of [[['make it tomorrow morning', 'yes'], [EVE, MORN], /booked for Wednesday, 23 Dec, morning/, 'morning'], [['cancel it, send it back', 'yes'], [EVE, 'RTO_CONFIRMED Customer does not want it'], /cancelled and the order will go back/, undefined]] as const) {
+    const x = await open(); await x.say('tomorrow evening'); cfg.evalReplyCapSec = 1; slow = 1600; const first = x.say('yes'); await first; slow = 0; cfg.evalReplyCapSec = 85;
+    await x.say(...turns); await recover(); await w.engine.tellSettled(); assert.deepEqual(x.tms(), [...tms]); assert.match(x.texts().at(-1)!, last); assert.equal(x.texts().filter((t) => /evening\. Please keep/.test(t)).length, 0, 'evening is never announced');
+    assert.equal(x.conv().st.booked?.slot, booked); assert.equal(x.conv().outcome, booked ? 'reattempt' : 'rto'); assert.equal(x.conv().status, 'resolved');
+  }
+});
+test('the desk books something else while an old booking is still being sent: the desk counts', async () => {
+  const x = await open(); await x.say('tomorrow evening'); cfg.evalReplyCapSec = 1; slow = 1600; await x.say('yes'); slow = 0; cfg.evalReplyCapSec = 85;
+  await w.engine.opsWrite(x.id, 'reattempt', { date: '2026-12-24', slot: 'morning', note: 'desk' }); await recover(); await w.engine.tellSettled();
+  assert.deepEqual(x.sh.next_attempt, { date: '2026-12-24', slot: 'morning' }); assert.deepEqual(x.conv().st.booked, { date: '2026-12-24', slot: 'morning' }); assert.match(x.texts().at(-1)!, /24 Dec, morning/);
 });
 test('a slot is not booked to the old address when the new address is refused', async () => {
   const x = await open({ reason_code: 'ADDRESS_ISSUE' }); down();

@@ -54,7 +54,7 @@ const HARMLESS = [
 ];
 test('promises: blocked in every language, also when spelled to get around the filter', () => { assert.deepEqual(PROMISES.filter((t) => !soundsLikePromise(t)), []); });
 test('promises: refusing one, or talking about something else, is allowed', () => {
-  assert.deepEqual(HARMLESS.filter(soundsLikePromise), []);
+  assert.deepEqual(HARMLESS.filter((t) => soundsLikePromise(t)), []);
   const p = { name: 'A', brand: 'B', item: 'C', amount: '399', days: 'x', day: 'x', slot: 'x', pin: '400013', list: 'x', when: 'x', link: 'https://x', addr: 'x', contact: '' } as any;
   for (const [k, r] of Object.entries(allTemplates)) for (const [l, f] of Object.entries(r)) assert.equal(soundsLikePromise((f as any)(p)), false, k + '.' + l);
 });
