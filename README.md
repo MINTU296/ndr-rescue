@@ -8,10 +8,25 @@ There is no real WhatsApp behind it. The chat page stands in for it, so in a dem
 
 *All pictures show made-up customers on the fake TMS.*
 
+- **Try it:** [Live demo and test login](#live-demo-and-test-login)
 - **Set up and use:** [Quick start](#quick-start) · [Log in](#log-in) · [How to use it](#how-to-use-it) · [Phone calls](#phone-calls) · [Deploy](#deploy)
-- **How it is built:** [Architecture](#architecture) · [Workflows](#workflows) · [Safety rules](#safety-rules) · [Test hooks](#test-hooks)
-- **Results:** [Tests and accuracy](#tests-and-accuracy) · [Cost per rescue](#cost-per-rescue) · [Requirements covered](#requirements-covered) · [Known limits](#known-limits)
-- **More:** [Discovery note](docs/discovery.md) · [Walkthrough prep](docs/walkthrough.md)
+- **How it is built:** [ARCHITECTURE.md](ARCHITECTURE.md) · [Overview](#architecture) · [Workflows](#workflows) · [Safety rules](#safety-rules) · [Test hooks](#test-hooks)
+- **Results:** [Tests and accuracy](#tests-and-accuracy) · [Cost per rescue](#cost-per-rescue) · [Requirements covered](#requirements-covered) · [AI usage log](#ai-usage-log) · [Known limits](#known-limits)
+- **More:** [Discovery note](docs/discovery.md)
+
+## Live demo and test login
+| | |
+|---|---|
+| Console | https://ndr-rescue-4xho.onrender.com/ops |
+| Your name | Any name, there are no accounts |
+| Password | `judge-g8we26bt3u` |
+
+This password is public on purpose. The demo holds only parcels from the TMS sandbox, and it sends no WhatsApp messages and makes no phone calls.
+
+- **The first page can take about a minute.** The demo is on Render's free plan, which sleeps when nobody uses it. After a sleep the chat list is empty, and the 2,000 failed parcels take about two minutes to load. Bookings stay in the TMS.
+- **To try a rescue:** open **Not contacted**, press **Start chat**, then **Open** next to "Chat" to be the customer. [Things to write](#2-be-the-customer).
+- **It runs on local rules only,** without the AI model. See [what that means for accuracy](#tests-and-accuracy).
+- **The [test hooks](#test-hooks) are on.**
 
 ## Quick start
 You need [Node](https://nodejs.org) 24 or newer (`node --version`). There is no build step, and no account or key is needed for this local version.
@@ -69,7 +84,7 @@ Every setting is explained in `.env.example`. After a change in `.env`, stop the
 | Your computer | `OPS_PASSWORD` in `.env`. If that line is empty, the app makes one up at each start and prints it once in the terminal |
 | Render | Made by Render. Open the service, then Environment, and reveal `OPS_PASSWORD` |
 
-Never put the password in this repo. Send it to judges or colleagues privately.
+The [live demo](#live-demo-and-test-login) has a public test password. For any other installation, keep the password out of the repo and send it privately.
 
 - **"Wrong password."** Check `OPS_PASSWORD`, and restart the app if you have just changed it. A new password signs everybody out.
 - **"Too many attempts."** Wait a minute. Ten wrong tries a minute are allowed.
@@ -144,6 +159,8 @@ The **Timeline** at the bottom right of a chat lists every step and who did it. 
 **Download as CSV** in Chats, under "Filters", gives the chats without phones or addresses.
 
 ## Architecture
+This is the short version. The reasons, the trade-offs and what happens when something fails are in [ARCHITECTURE.md](ARCHITECTURE.md).
+
 One Node server with one SQLite file (the large box). The browsers, the phone service, the AI model and the TMS are outside. The TMS can also send a webhook to the web routes; it is only a hint, and the app then reads the failure again itself.
 
 ![Architecture: browsers and phone service on top, the app in the middle, the AI model and the TMS below](docs/images/diagram-architecture.png)
@@ -280,7 +297,7 @@ The TMS sandbox gives every test NDR the same phone number. So in these test cha
 
 ## Tests and accuracy
 ```
-npm test                    # 197 tests, including lost responses, TMS outages, crashes and phone calls
+npm test                    # 198 tests, including lost responses, TMS outages, crashes and phone calls
 npm run eval                # scores conversations by the final state of a fake TMS
 npm run eval -- --faults    # same, with 10% errors and 30% of write responses lost
 npm run eval -- --save      # also updates eval/last-report.json (the pushed one: rules only, no faults)
@@ -298,9 +315,9 @@ Results with **local rules only, no LLM**, unless a row says otherwise:
 | Second blind set, 100, written the same way, more slang and more opt-outs without the word STOP | 85 (85.0%); the first commit in this repo gives 82 | 100 |
 | Third blind set, 100, written the same way | 89 (89.0%); 92 with Claude Sonnet 5.6 on | 100 |
 | Fourth blind set, 100, written the same way | 82 (82.0%), measured before those fixes were committed; the commit before gives 80; 85 with Sonnet | 100 |
-| Fifth set, 140, written by an outside reviewer | 128 (91.4%); 130 with Sonnet | 140 |
+| Fifth set, 140, written by a reviewer of ours | 128 (91.4%); 130 with Sonnet | 140 |
 | **Sixth blind set, 100, written the same way as the first four** | **79 (79.0%); 88 with Claude Sonnet 5.6 on** | 100 |
-| **Judge set, 205, written by outside judges without seeing the code** | **196 (95.6%); 198 (96.6%) with Sonnet** | 204 of the 204 kept in this repo |
+| **Judge set, 205, written by our own test judges (not the competition's) without seeing the code** | **196 (95.6%); 198 (96.6%) with Sonnet** | 204 of the 204 kept in this repo |
 | Probes, 41, written by reviewers to break the agent | kept as tests | 41 |
 
 **Expect 88 to 97% on new customers with Sonnet on, and 79 to 96% with rules only. Not 100%.** The last column is on conversations we had already seen and fixed. The first runs on the two newest sets, in bold, are the honest numbers. The sixth is full of slang and half sentences, the judges' chats are plainer, and real customers will be somewhere between. The rules were written after reading the client pack, so its score says little about new phrasing.
@@ -330,7 +347,15 @@ The console shows the measured cost. Rules answer most messages for free. On 100
 The default is Claude Sonnet 5.6 at medium effort; change it with `LLM_MODEL` and `LLM_EFFORT`, and update the two price settings with it. If you switch to Claude Opus 5.6, clear it with Dellivery's legal team first: Anthropic requires 30-day retention of requests for that model.
 
 ## Deploy
-`render.yaml` sets up one small paid server with a disk on Render (about $7.25 a month when checked in December 2026). The free plan sleeps when idle and loses its database, so do not use it for judging.
+| | Free plan, used for the live demo | Paid plan, for a real pilot |
+|---|---|---|
+| Cost | Nothing | About $7.25 a month (checked in December 2026) |
+| When idle | Sleeps after 15 minutes; the next visitor waits about a minute | Never sleeps |
+| Chats and sign-ins | Lost at every sleep, restart or deploy | Kept on a disk |
+
+**Free.** In Render: New, Web Service, pick the repo, Docker, Free. Set `EVAL_HOOKS=1`, `AUTO_OUTREACH=0` and `TMS_API_KEY`, let Render generate `APP_SECRET`, choose an `OPS_PASSWORD`, and use `/healthz` as the health check.
+
+**Paid.** `render.yaml` sets up one small server with a disk.
 
 1. Push this repo to GitHub.
 2. In Render: New, Blueprint, pick the repo. It asks for `TMS_API_KEY` and `ANTHROPIC_API_KEY`.
@@ -357,7 +382,23 @@ The test hooks are open to anyone who has the URL, so set a spending limit on th
 | Bonus: Hindi and Tamil script | Done | `src/agent/templates.ts` |
 | Bonus: outbound voice call | Built, tested with a pretend phone. No real phone has rung yet | `src/voice/`, `test/calls.test.ts`, "Phone calls" above |
 
+## AI usage log
+One AI tool was used to build this: Claude Code. **It wrote most of the code, the tests and the documents. I decided what to build, directed it, and reviewed and tested the result.**
+
+| Where | What the AI did | How it was checked |
+|---|---|---|
+| Code, 22 to 24 December | Wrote most of the server, the console and the chat page | 198 tests, type check, and scored conversations with 30% of the write responses lost |
+| Test conversations | Separate AI agents wrote blind sets without seeing the code | The first score on each set is in the table above, before any fix |
+| Review, 25 December | AI reviewers played customers, attacked the write-back and read the documents | Main findings were checked against the code. One is the pincode problem under [Known limits](#known-limits) |
+| Deployment, 25 December | Set up the Render service | `npm run smoke` on the live link: 6 of 6 passed |
+| Documents | Wrote this README and ARCHITECTURE.md | Compared with the code |
+
+**AI inside the product.** Claude Sonnet 5.6 is optional and labels only the messages the local rules are unsure about. It never writes a reply, never decides a write to the TMS, and sees masked text only. Refunds, addresses and bookings are too costly to get wrong, so fixed code handles them.
+
+**What went wrong.** An early version sent two orders back although the customers wanted to pay online. A blind set found it, and a return now needs a clear yes. Adding more wordings did not raise the score on new chats, only the model did. Both are under [Tests and accuracy](#tests-and-accuracy).
+
 ## Known limits
+- The city is taken from the pincode. A customer who gives a pincode from another city and confirms it moves the parcel there, and the desk is not warned.
 - One server only: SQLite and in-memory locks.
 - About 7 bookings a minute per TMS key, or 4 if the address changes too: a new slot needs 4 calls, a payment link and a slot 6, an address and a slot 7, and the TMS allows 30 a minute. In a burst of 12 test conversations on one key, the slowest answer took 64 seconds; all 12 were right and the TMS never had to refuse a call.
 - "Rescued" means booked, not delivered. The sandbox has no delivery result.
