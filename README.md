@@ -305,28 +305,13 @@ npm run smoke               # plays customers against a running app and the real
 ```
 `npm run typecheck` and `npm run format` check the types and lay out the code. `npm run eval` scores the client's 300 samples if the pack is unzipped to `data/pack`. The pack is not in this repo.
 
-Results with **local rules only, no LLM**, unless a row says otherwise:
+**Expect 88 to 97% on new customers with Sonnet on, and 79 to 96% with rules only. Not 100%.** These are first scores, before any fix, on our two newest sets of test chats: 100 full of slang and half sentences, and 205 plainer ones. Real customers will be somewhere between. The rules were written after reading the client pack, so its score says little about new phrasing.
 
-| Set | First run | After fixes |
-|---|---|---|
-| Client pack, 300 | 297 (99.0%) | 300 |
-| Our own set, 77 | 69 (89.6%) | 77 |
-| Blind set, 80, written by a separate AI agent that had not seen the code | 71 (88.8%) | 80 |
-| Second blind set, 100, written the same way, more slang and more opt-outs without the word STOP | 85 (85.0%); the first commit in this repo gives 82 | 100 |
-| Third blind set, 100, written the same way | 89 (89.0%); 92 with Claude Sonnet 5.6 on | 100 |
-| Fourth blind set, 100, written the same way | 82 (82.0%), measured before those fixes were committed; the commit before gives 80; 85 with Sonnet | 100 |
-| Fifth set, 140, written by a reviewer of ours | 128 (91.4%); 130 with Sonnet | 140 |
-| **Sixth blind set, 100, written the same way as the first four** | **79 (79.0%); 88 with Claude Sonnet 5.6 on** | 100 |
-| **Judge set, 205, written by our own test judges (not the competition's) without seeing the code** | **196 (95.6%); 198 (96.6%) with Sonnet** | 204 of the 204 kept in this repo |
-| Probes, 41, written by reviewers to break the agent | kept as tests | 41 |
-
-**Expect 88 to 97% on new customers with Sonnet on, and 79 to 96% with rules only. Not 100%.** The last column is on conversations we had already seen and fixed. The first runs on the two newest sets, in bold, are the honest numbers. The sixth is full of slang and half sentences, the judges' chats are plainer, and real customers will be somewhere between. The rules were written after reading the client pack, so its score says little about new phrasing.
-
-Two things the sixth set taught us:
+Two things the slang set taught us:
 - **Adding wordings does not help with new customers.** The version before the last round of added phrases also scored 79 with rules only, and no chat ended differently. The gain on new phrasing comes from the model, so run it with a key.
-- **The score is kinder than a reader.** It checks that the right parts are in an address, not that nothing else is. Reading the saved addresses by eye found four more with stray words. Those are fixed and tested, but the first-run numbers above do not count them.
+- **The score is kinder than a reader.** It checks that the right parts are in an address, not that nothing else is. Reading the saved addresses by eye found four more with stray words. Those are fixed and tested, but the first scores above do not count them.
 
-First run on the sixth set, with Sonnet, by what the customer wanted:
+First run on the slang set, with Sonnet, by what the customer wanted:
 
 | Wanted | Right | What went wrong |
 |---|---|---|
@@ -342,7 +327,7 @@ So 6 of 100 ended with something wrong in the TMS. The two returns were the wors
 The checks run on GitHub for every push (`.github/workflows/ci.yml`), but they have **never completed there**: the account's billing is locked, so every run so far stopped before it started. The numbers above come from a local machine.
 
 ## Cost per rescue
-The console shows the measured cost. Rules answer most messages for free. On 100 conversations it had never seen, Claude Sonnet 5.6 at medium effort was called 63 times and cost ₹25.35: about ₹0.40 a call, ₹0.25 a conversation and ₹0.42 per rescued order. On the judges' plainer 204 conversations it was called 35 times: ₹14.53 in all, ₹0.14 per rescued order. WhatsApp fees are not included: set `CHANNEL_COST_INR`. A phone call costs about ₹4.50 for each started minute to an Indian mobile (Twilio's list price, December 2026) and is counted in the cost per rescue.
+The console shows the measured cost. Rules answer most messages for free. On 100 conversations it had never seen, Claude Sonnet 5.6 at medium effort was called 63 times and cost ₹25.35: about ₹0.40 a call, ₹0.25 a conversation and ₹0.42 per rescued order. On 204 plainer conversations it was called 35 times: ₹14.53 in all, ₹0.14 per rescued order. WhatsApp fees are not included: set `CHANNEL_COST_INR`. A phone call costs about ₹4.50 for each started minute to an Indian mobile (Twilio's list price, December 2026) and is counted in the cost per rescue.
 
 The default is Claude Sonnet 5.6 at medium effort; change it with `LLM_MODEL` and `LLM_EFFORT`, and update the two price settings with it. If you switch to Claude Opus 5.6, clear it with Dellivery's legal team first: Anthropic requires 30-day retention of requests for that model.
 
@@ -388,7 +373,7 @@ One AI tool was used to build this: Claude Code. **It wrote most of the code, th
 | Where | What the AI did | How it was checked |
 |---|---|---|
 | Code, 22 to 24 December | Wrote most of the server, the console and the chat page | 198 tests, type check, and scored conversations with 30% of the write responses lost |
-| Test conversations | Separate AI agents wrote blind sets without seeing the code | The first score on each set is in the table above, before any fix |
+| Test conversations | Separate AI agents wrote blind sets without seeing the code | The first scores on the two newest sets, before any fix, are under [Tests and accuracy](#tests-and-accuracy) |
 | Review, 25 December | AI reviewers played customers, attacked the write-back and read the documents | Main findings were checked against the code. One is the pincode problem under [Known limits](#known-limits) |
 | Deployment, 25 December | Set up the Render service | `npm run smoke` on the live link: 6 of 6 passed |
 | Documents | Wrote this README and ARCHITECTURE.md | Compared with the code |
