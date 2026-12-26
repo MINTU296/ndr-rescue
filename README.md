@@ -19,7 +19,7 @@ There is no real WhatsApp behind it. The chat page stands in for it, so in a dem
 |---|---|
 | Console | https://ndr-rescue-4xho.onrender.com/ops |
 | Your name | Any name, there are no accounts |
-| Password | `judge-g8we26bt3u` |
+| Password | `7446a11aeadffeefb01415a37235c2ad` |
 
 This password is public on purpose. The demo holds only parcels from the TMS sandbox, and it sends no WhatsApp messages and makes no phone calls.
 
