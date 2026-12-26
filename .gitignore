@@ -4,3 +4,5 @@ data/
 *.zip
 *.log
 .claude/
+.DS_Store
+*dellivery_pack*/

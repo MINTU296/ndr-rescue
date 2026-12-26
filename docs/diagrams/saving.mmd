@@ -1,9 +1,12 @@
 %%{init: {"flowchart": {"nodeSpacing": 28, "rankSpacing": 32, "padding": 10, "wrappingWidth": 300}}}%%
 flowchart TD
   A["Customer says yes,<br/>or the desk presses a button"] --> B["Save the decision and its key<br/>before anything is sent"]
-  B --> C{{"Is there a newer decision?"}}
-  C -- yes --> X["Drop this one"]
-  C -- no --> E{{"Read the shipment:<br/>what does the TMS have?"}}
+  B --> C{{"Is there a newer decision,<br/>or was this one taken back?"}}
+  C -- yes --> X["Not sent"]
+  C -- no --> U{{"Is the agent paused?"}}
+  U -- yes --> V["Wait, except for STOP<br/>and the desk's own fixes"]
+  V --> C
+  U -- no --> E{{"Read the shipment:<br/>what does the TMS have?"}}
   E -- "exactly this" --> OK["Done, tell the customer"]
   E -- "not booked yet" --> G["Send it, always with the same key"]
   E -- "somebody else's<br/>booking or a return" --> DESK["To the desk,<br/>nothing overwritten"]

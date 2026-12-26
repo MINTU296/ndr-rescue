@@ -1,3 +1,4 @@
+%%{init: {"state": {"nodeSpacing": 95, "rankSpacing": 60}}}%%
 stateDiagram-v2
   state "With agent" as active
   state "Saving to TMS" as waiting
@@ -7,16 +8,19 @@ stateDiagram-v2
   state "Opted out" as out
   state "Closed" as closed
   [*] --> active: first message
+  active --> out: STOP
   active --> waiting: TMS is slow
-  waiting --> resolved: outbox saved it
+  waiting --> active: new plan
   waiting --> needs: refused
+  waiting --> human: desk stops it
+  waiting --> resolved: saved later
   active --> resolved: saved in the TMS
   active --> needs: person needed
   needs --> resolved: agent books it after all
   needs --> human: Take over
   human --> active: Give back
   human --> resolved: Give back, if booked
+  human --> closed: Close chat
   resolved --> needs: asks for a person
   active --> closed: abuse, or failed again
   closed --> active: useful reply
-  active --> out: STOP

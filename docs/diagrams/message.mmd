@@ -2,8 +2,8 @@
 flowchart TD
   M["Message saved as <i>not answered</i>"] --> S{{"Does it say STOP?"}}
   S -- yes --> OPT["Opt out in the TMS, no more messages"]
-  S -- no --> H{{"Has the desk taken over?"}}
-  H -- yes --> Q["Agent stays silent"]
+  S -- no --> H{{"Has the desk taken over,<br/>or is the agent paused?"}}
+  H -- yes --> Q["Agent stays silent,<br/>the desk sees the message"]
   H -- no --> R["Local rules find the address, day,<br/>time, wish, yes or no"]
   R --> K{{"Are the rules sure?"}}
   K -- no --> L["Hide personal data,<br/>then Claude labels the rest"]

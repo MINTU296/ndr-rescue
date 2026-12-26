@@ -28,13 +28,15 @@ One Node 24 process and one SQLite file. Node runs the TypeScript directly, so t
 | TMS client | Retries, rate limit, pagination | `src/tms/` |
 | Phone calls | Optional call by Twilio, answered with keys | `src/voice/` |
 
+Inside `src/nlu/`: `rules.ts` reads wishes, `when.ts` days and times, `address.ts` whole addresses, `corrections.ts` a correction to one part of an address, `agree.ts` the many ways to say yes. `spelling.ts` first brings the different spellings of Hindi and Tamil words to one form. `mask.ts` hides personal data and `llm.ts` calls the model.
+
 ## From a message to a booking
 1. The message is saved as "not answered" before anything else happens.
-2. STOP is checked first. It works in every state.
+2. STOP is checked first. It works in every state. If the desk has the chat, or somebody has paused the agent, the agent stays silent from here on.
 3. Local rules look for a day, a time, an address, a wish, and a yes or no.
 4. If the rules are unsure and a key is set, Claude labels the message. It sees masked text only and returns labels, never a reply.
 5. The engine asks for one missing thing at a time, then repeats everything back.
-6. Only a yes to that summary leads to a write.
+6. Only a yes to that summary leads to a write. A customer who then says "wait, not tomorrow" takes it back.
 7. The new chat state, the reply and "answered" are saved in one transaction.
 
 [Flowchart of these steps](docs/images/diagram-message.png) · [States of a chat](docs/images/diagram-states.png)
@@ -47,7 +49,10 @@ The sandbox sometimes saves a write and then loses the answer. Sending it again 
 3. **Read before writing.** Except for an opt-out, the shipment is read first. If somebody else has booked it, or it is already going back, nothing is overwritten and the desk decides.
 4. **One at a time.** A lock per shipment covers the agent, the desk and the outbox.
 5. **Only the last decision counts.** If the customer changes their mind during an outage, the older write is marked `replaced` and is not retried.
-6. **A slow TMS does not block the chat.** After 12 seconds the customer hears "noted". The outbox finishes the write and the chat then tells them.
+6. **A decision can be taken back.** If the customer or the desk stops a write that is not saved yet, it is `held`. An earlier try may have reached the TMS all the same, so the outbox looks there first. If it is not there, the write is `withdrawn`. If it is, the customer is told.
+7. **A slow TMS does not block the chat.** After 12 seconds the customer hears "noted". The outbox finishes the write and the chat then tells them.
+
+**Pause.** One button in the console stops the agent. Until it is turned on again, only opt-outs and what a person at the desk decides go to the TMS. Everything else waits in `writes`, and the desk can stop each one.
 
 [Flowchart of a safe write](docs/images/diagram-saving.png)
 
@@ -66,21 +71,21 @@ The sandbox sometimes saves a write and then loses the answer. Sending it again 
 |---|---|---|
 | `tenants` | One TMS key | Encrypted (AES-256-GCM). Everything else points to its hash |
 | `shipments` | One failed parcel | Key: tenant and AWB. `outreach` says whether the customer was contacted, skipped or blocked |
-| `conversations` | One chat | `state` holds the draft and the last question as JSON. `token` is the customer's private link |
+| `conversations` | One chat | `state` holds the draft and the last question as JSON. `token` is the customer's private link. `checked_at` is empty until a person has looked at the booking |
 | `messages` | One chat message | `handled = 0` until it is answered, so a restart can pick it up |
-| `writes` | One decision for the TMS | The outbox. `idem_key` is unique. `told = 0` until the chat knows the result |
+| `writes` | One decision for the TMS | The outbox. `idem_key` is unique. `status` is pending, held, done, rejected, replaced or withdrawn. `told = 0` until the chat knows the result |
 | `events` | One step in the timeline | The app only ever adds to it. The console timeline is read from here |
 | `calls` | One phone call | A unique index stops two calls ringing the same phone at once |
 | `opt_outs` | One blocked phone number | Stored as a keyed hash, not as a number |
 
-`brand_config`, `sessions` and `settings` stand alone. Links between tables are kept by the code, not by foreign keys. Chats and customer details are stored unencrypted, because the desk needs them.
+`brand_config`, `sessions` and `settings` stand alone. `settings` keeps the two switches, automatic outreach and pause, so they survive a restart. Links between tables are kept by the code, not by foreign keys. Chats and customer details are stored unencrypted, because the desk needs them.
 
 ## Trade-offs
 | Decision | Why | What it costs |
 |---|---|---|
 | The AI model only labels messages; replies are fixed templates | A model can be talked into a discount. A template cannot | Replies sound less natural |
-| Local rules first, model second | Most replies are "kal shaam" or "yes": free, instant, and they work when the model is down | Long word lists that are hard to maintain and were tuned on our test chats. On the hardest unseen chats, rules alone got 79 of 100 right, with the model 88 |
-| Every booking and return needs a yes to a summary | A return cannot be undone, and a wrong day costs a courier trip | One more message. A quick "ok" to a wrong summary still gets through |
+| Local rules first, model second | Most replies are "kal shaam" or "yes": free, instant, and they work when the model is down | About 6,000 lines of rules and word lists that are hard to maintain. On chats never seen before they got 163 of 170 right, and 81 of 100 on a set of mostly hard cases |
+| Every booking and return needs a yes to a summary | A return cannot be undone, and a wrong day costs a courier trip | One more message. A quick "ok" to a wrong summary still gets through, so the desk looks through the agent's bookings under "To check" |
 | Read the shipment before each write | Never overwrite the desk | A new slot takes 4 of the 30 calls a minute, so about 7 bookings a minute |
 | SQLite inside the app | State, reply and outbox are saved in one transaction, with no second service to run | One server only |
 | Locks and rate limit in memory | Simple and fast | Also one server only |
@@ -98,10 +103,13 @@ The sandbox sometimes saves a write and then loses the answer. Sending it again 
 | The AI model is down or gives an unusable answer | The rules' reading is used |
 | The agent does not understand four times | The chat goes to the desk |
 | The customer changes a booked slot more than four times | The chat goes to the desk |
+| The agent books something wrong | The booking stays under "To check" until a person has looked at it, and can be corrected from there |
+| The agent misbehaves with many customers | "Pause the agent" stops messages, calls and writes at once |
+| Somebody sends text made to slow the app down | Messages are cut at 2,000 characters, and a test fails if such text gets slow to read |
 
-**Known weak spot.** The city is taken from the pincode. A customer who gives a pincode from another city, and says yes to the summary, moves the parcel there. The TMS accepts it, and the desk is not warned.
+**Known weak spot.** A quick yes to a wrong summary is still booked. The desk finds it under "To check", parcels that moved to another city first, but only if somebody looks before the courier leaves.
 
 ## What would change at 10 times the volume
 1. **The TMS limit comes first.** Ask for a higher limit or a bulk call.
 2. **Then SQLite.** Move to Postgres, with the locks in the database and a shared rate limiter, so that several servers can run.
-3. **Then proof.** Take a "delivered" event from the TMS and keep a control group. Today "rescued" means booked, not delivered.
+3. **Then proof.** Take a "delivered" event from the TMS, and compare brands with the agent to brands still waiting for it (`PILOT_BRANDS`). Today "rescued" means booked, not delivered.
