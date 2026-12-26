@@ -127,7 +127,7 @@ test('queue: the longest wait comes first, counts follow the filters, search is 
     r.rows.map((x: any) => x.id),
     [a.id, b.id],
   );
-  assert.deepEqual(r.counts, { every: 3, desk: 2, agent: 1, done: 0 });
+  assert.deepEqual(r.counts, { every: 3, desk: 2, agent: 1, check: 0, done: 0 });
   assert.equal((await ops('/conversations?view=agent&brand=Queue%20Co')).body.rows[0].id, c.id);
   assert.equal((await ops('/conversations?q=%25')).body.rows.length, 0);
   assert.equal((await ops('/conversations?q=Zz%20Sec')).body.rows.length, 1);
@@ -337,7 +337,7 @@ test('a chat handed back to the agent gets its full waiting time again', async (
     await w.engine.release(c.id);
     await w.orch.followUps(w.t.now);
     assert.equal(w.engine.loadConv(c.id)!.status, 'active');
-    assert.equal(w.engine.loadConv(c.id)!.reminded_at, null);
+    assert.equal(w.engine.loadConv(c.id)!.reminded_at, w.t.now, 'they have had their one reminder');
   } finally {
     w.t.now = t;
   }

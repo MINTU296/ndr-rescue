@@ -4,7 +4,7 @@ import { clientFor, waitingBooking, withLock } from '../agent/writeback.ts';
 import { brandConfig } from '../brands.ts';
 import { clock } from '../clock.ts';
 import { config } from '../config.ts';
-import { addEvent, all, get, loadNdr, phoneHash, run, tx } from '../db.ts';
+import { addEvent, all, get, loadNdr, paused, phoneHash, run, tx } from '../db.ts';
 import { log } from '../log.ts';
 import { checkDate, isoDay, openDays } from '../nlu/when.ts';
 import { liveBooking, type Slot } from '../tms/client.ts';
@@ -74,7 +74,8 @@ export function callInfo(c: Conv) {
 // ---------- Placing a call ----------
 /** After the reminder got no answer. True: a call is on its way or waits for the morning. False: the desk takes over now. */
 export async function callNext(convId: string, quiet: boolean): Promise<boolean> {
-  if (!config.autoCalls || callsOff()) return false;
+  if (!config.autoCalls || callsOff() || paused()) return false;
+  if (get(`SELECT 1 AS x FROM messages WHERE conv = ? AND role = 'ops'`, convId)) return false; // a person is in touch with them already
   const c = loadConv(convId)!,
     now = clock.now();
   const mine = all<Call>('SELECT * FROM calls WHERE conv = ?', convId);
@@ -98,6 +99,7 @@ export async function callNext(convId: string, quiet: boolean): Promise<boolean>
 export async function startCall(convId: string, kind: 'auto' | 'desk'): Promise<void> {
   const off = callsOff();
   if (off) throw new DeskError(off);
+  if (paused()) throw new DeskError('The agent is paused. Turn it on first.');
   const first = loadConv(convId)!,
     to = numberFor(first);
   if (first.channel !== 'web') throw new DeskError('Test chats cannot be called.');

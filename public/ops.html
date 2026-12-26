@@ -22,10 +22,12 @@
       <a href="#brands" data-tab="brands">Brand rules</a>
     </nav>
     <div class="foot">
+      <div id="paused" role="status" hidden><b></b><p>It answers nobody and saves nothing. New messages come to you. STOP still works.</p><button id="resume">Turn it on</button></div>
       <p id="outreach-state"></p>
       <p id="phone-state"></p>
       <p id="sync" role="status"></p>
       <p id="me"></p>
+      <button id="pause" class="plain">Pause the agent</button>
       <button id="sound" class="plain"></button>
       <button id="logout" class="plain">Sign out</button>
     </div>
@@ -34,7 +36,7 @@
   <main id="queue" class="tab" aria-label="Chats">
     <section id="list-pane" aria-label="Chat list">
       <div class="views" role="group" aria-label="Show">
-        <button data-view="desk">Needs you <span></span></button><button data-view="agent">With agent <span></span></button><button data-view="done">Finished <span></span></button><button data-view="">All <span></span></button>
+        <button data-view="desk">Needs you <span></span></button><button data-view="agent">With agent <span></span></button><button data-view="check" title="Booked by the agent, and nobody has looked at it yet">To check <span></span></button><button data-view="done">Finished <span></span></button><button data-view="">All <span></span></button>
       </div>
       <div class="filters">
         <input id="q" type="search" placeholder="Name, AWB or phone" aria-label="Search by name, AWB, or the phone number or its last digits">

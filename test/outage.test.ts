@@ -232,6 +232,36 @@ test('a good address and slot after an outage: address first, then the slot', as
   assert.deepEqual(x.tms(), ['ADDRESS_UPDATED 400050', EVE]);
   assert.equal(x.conv().status, 'resolved');
 });
+test('an address that waits for the TMS is not asked for again when they name a day', async () => {
+  const x = await open({ reason_code: 'ADDRESS_ISSUE' });
+  down();
+  assert.match(await x.say('Flat 2, Hill Road, near SBI ATM, 400050', 'yes'), /noted/);
+  assert.match(await x.say('tomorrow'), /time/i);
+  const day = await x.say('evening');
+  assert.match(day, /Wednesday, 23 Dec, evening/);
+  assert.doesNotMatch(day, /address/i);
+  assert.match(await x.say('yes'), /noted/);
+  await recover();
+  assert.deepEqual(x.tms(), ['ADDRESS_UPDATED 400050', EVE]);
+  assert.equal(x.conv().status, 'resolved');
+});
+test('an address that waits for the TMS can still be corrected, or called wrong', async () => {
+  const x = await open({ reason_code: 'ADDRESS_ISSUE' });
+  down();
+  await x.say('Flat 2, Hill Road, near SBI ATM, 400050', 'yes');
+  assert.match(await x.say('sorry, flat 12'), /Flat 12, Hill Road/);
+  await x.say('yes');
+  await recover();
+  assert.equal(x.sh.address.line1, 'Flat 12, Hill Road');
+  const y = await open({ reason_code: 'ADDRESS_ISSUE' });
+  down();
+  await y.say('Flat 2, Hill Road, near SBI ATM, 400050', 'yes');
+  assert.match(await y.say('no, that address is wrong'), /address|change/i);
+  await y.say('Flat 7, Carter Road, near HDFC Bank, 400050', 'yes');
+  await recover();
+  assert.deepEqual(y.tms(), ['ADDRESS_UPDATED 400050']);
+  assert.equal(y.sh.address.line1, 'Flat 7, Carter Road');
+});
 test('"this morning" confirmed during an outage that lasts until the afternoon: we ask again', async () => {
   const x = await open();
   await x.say('today morning');

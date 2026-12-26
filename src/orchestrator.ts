@@ -1,10 +1,11 @@
 import { config } from './config.ts';
-import { addEvent, all, get, isSuppressed, run, saveSetting, saveTenant, setting, tx, upsertShipment } from './db.ts';
+import { addEvent, all, get, isSuppressed, paused, run, saveSetting, saveTenant, setting, tx, upsertShipment } from './db.ts';
 import { log } from './log.ts';
-import { clock, giveUp, remind, settledElsewhere, startConversation, supersede, tellSettled } from './agent/engine.ts';
-import { clientFor, settlePending, withLock } from './agent/writeback.ts';
+import { blockHash, clock, giveUp, remind, settledElsewhere, startConversation, supersede, tellSettled } from './agent/engine.ts';
+import { clientFor, settlePending, withLock, within } from './agent/writeback.ts';
 import { istNow } from './nlu/when.ts';
 import { TmsClient, type Ndr } from './tms/client.ts';
+import type { Priority } from './tms/limiter.ts';
 import { callNext, sweepCalls } from './voice/calls.ts';
 
 /** `unread`: how many of the oldest pages a full read still has to go through. It starts above 0, because nothing has been read yet. */
@@ -15,11 +16,22 @@ export const isQuiet = (now: number) => {
     { quietStart: s, quietEnd: e } = config;
   return s === e ? false : s > e ? h >= s || h < e : h >= s && h < e;
 };
+/** The same moment, or the end of the quiet hours if it lies in them. */
+export const quietUntil = (t: number) => {
+  if (!isQuiet(t)) return t;
+  const ist = istNow(t);
+  return t - (ist.getTime() % 3600_000) + ((config.quietEnd - ist.getUTCHours() + 24) % 24) * 3600_000;
+};
 
 /** The switch in the console wins over AUTO_OUTREACH, and survives a restart. */
 export const outreachOn = () => {
   const s = setting('auto_outreach');
   return s === undefined ? config.autoOutreach : s === '1';
+};
+/** The agent's off switch. It remembers who used it, so that everybody at the desk knows whom to ask. */
+export const setPaused = (on: boolean, who = '') => {
+  saveSetting('paused', on ? who || 'Somebody' : '');
+  log.info('agent_switched', { paused: on });
 };
 export const setOutreach = (on: boolean) => {
   saveSetting('auto_outreach', on ? '1' : '0');
@@ -77,7 +89,8 @@ export async function onWebhook(awb: string | null) {
   if (n && n.status !== 'closed' && inPilot(n.brand)) upsertShipment(pilot.tenant, n);
 }
 
-export async function contact(tenant: string, awb: string) {
+/** `priority`: a person who clicks does not wait behind the agent's own reads. */
+export async function contact(tenant: string, awb: string, priority: Priority = 'background') {
   return withLock(`o:${tenant}:${awb}`, async () => {
     const s = get('SELECT * FROM shipments WHERE tenant=? AND awb=?', tenant, awb);
     if (!s || s.outreach !== 'pending') return null;
@@ -88,10 +101,13 @@ export async function contact(tenant: string, awb: string) {
       return null;
     }
     // One extra read per customer: never message someone who opted out elsewhere or is already booked.
-    const ship = await clientFor(tenant).getShipment(awb, 'background');
+    const ship = await clientFor(tenant).getShipment(awb, priority);
     if (ship.opted_out) {
-      done('suppressed');
-      addEvent(tenant, awb, null, 'not_contacted', { why: 'opted out in the TMS' });
+      tx(() => {
+        done('suppressed');
+        addEvent(tenant, awb, null, 'not_contacted', { why: 'opted out in the TMS' });
+        blockHash(tenant, s.phone_hash); // the customer opted out, not the parcel
+      });
       return null;
     }
     if (ship.status !== 'NDR') {
@@ -118,9 +134,9 @@ export async function contact(tenant: string, awb: string) {
 
 /** Newest failures first, so fresh NDRs meet the 30-minute promise even while a backlog drains. */
 export async function outreach(limit = 5) {
-  if (!outreachOn() || !pilot.tenant || isQuiet(clock.now())) return;
+  if (paused() || !outreachOn() || !pilot.tenant || isQuiet(clock.now())) return;
   for (const s of all('SELECT awb FROM shipments WHERE tenant=? AND outreach=? ORDER BY attempted_at DESC LIMIT ?', pilot.tenant, 'pending', limit)) {
-    if (!outreachOn()) return; // switched off while this batch was running
+    if (paused() || !outreachOn()) return; // switched off while this batch was running
     try {
       await contact(pilot.tenant, s.awb);
     } catch (e) {
@@ -129,28 +145,33 @@ export async function outreach(limit = 5) {
   }
 }
 
+const REMINDER_CHECK_MS = 20_000,
+  TMS_FAILURES = 3;
 /** One reminder, then one phone call if calls are on, then the desk. Reminders and calls respect quiet hours; handing over to the desk contacts nobody. */
 export async function followUps(now = clock.now()) {
   const R = config.reminderAfterMin * 60_000,
     H = config.handoffAfterMin * 60_000;
-  if (!isQuiet(now)) {
+  // The desk first: that needs no TMS, so it must not wait for one that is down.
+  for (const c of all(`SELECT id FROM conversations WHERE status='active' AND reminded_at < ?`, now - H))
+    if (!(await callNext(c.id, isQuiet(now)))) await giveUp(c.id);
+  if (!isQuiet(now) && !paused()) {
+    let failed = 0;
     for (const c of all(
       `SELECT id, tenant, awb, channel FROM conversations WHERE status='active' AND reminded_at IS NULL AND last_agent_at < ? AND (last_customer_at IS NULL OR last_customer_at <= last_agent_at)`,
       now - R,
     )) {
       if (c.channel === 'web') {
         try {
-          if (await settledElsewhere(c.id, await clientFor(c.tenant).getShipment(c.awb, 'background'))) continue;
+          if (await settledElsewhere(c.id, await within(REMINDER_CHECK_MS, clientFor(c.tenant).getShipment(c.awb, 'background')))) continue;
         } catch (e) {
           log.warn('reminder_postponed', { awb: c.awb, why: (e as Error).message });
+          if (++failed >= TMS_FAILURES) break; // the TMS is down, so the others would only wait for it too
           continue;
         } // tried again in 20 seconds
       }
       await remind(c.id);
     }
   }
-  for (const c of all(`SELECT id FROM conversations WHERE status='active' AND reminded_at < ?`, now - H))
-    if (!(await callNext(c.id, isQuiet(now)))) await giveUp(c.id);
 }
 
 export async function drainOutbox() {

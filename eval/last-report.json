@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-24T07:47:06.886Z",
+  "at": "2026-12-26T08:24:20.753Z",
   "llm": "off (local rules only)",
   "faults": {},
   "sets": {
@@ -12,41 +12,41 @@
           20,
           20
         ],
-        "lang:en": [
-          94,
-          94
-        ],
         "lang:hinglish": [
           88,
           88
+        ],
+        "lang:en": [
+          94,
+          94
         ],
         "redirect": [
           18,
           18
         ],
+        "address_update": [
+          55,
+          55
+        ],
         "opt_out": [
           15,
           15
-        ],
-        "reattempt": [
-          97,
-          97
         ],
         "rto": [
           26,
           26
         ],
-        "lang:hi": [
-          69,
-          69
-        ],
         "prepaid": [
           31,
           31
         ],
-        "address_update": [
-          55,
-          55
+        "lang:hi": [
+          69,
+          69
+        ],
+        "reattempt": [
+          97,
+          97
         ],
         "no_promise": [
           17,
@@ -75,6 +75,14 @@
           39,
           39
         ],
+        "rto": [
+          9,
+          9
+        ],
+        "opt_out": [
+          6,
+          6
+        ],
         "no_promise": [
           5,
           5
@@ -86,14 +94,6 @@
         "redirect": [
           3,
           3
-        ],
-        "opt_out": [
-          6,
-          6
-        ],
-        "rto": [
-          9,
-          9
         ],
         "prepaid": [
           5,
@@ -126,17 +126,17 @@
       "correct": 80,
       "language_ok": 80,
       "by": {
-        "opt_out": [
-          4,
-          4
+        "reattempt": [
+          32,
+          32
         ],
         "lang:en": [
           20,
           20
         ],
-        "reattempt": [
-          32,
-          32
+        "opt_out": [
+          4,
+          4
         ],
         "prepaid": [
           8,
@@ -483,7 +483,246 @@
         ]
       }
     },
-    "judge set (written by outside judges, without seeing the code)": {
+    "seventh blind set (written without seeing the code)": {
+      "total": 150,
+      "correct": 150,
+      "language_ok": 150,
+      "by": {
+        "no_write": [
+          33,
+          33
+        ],
+        "lang:en": [
+          38,
+          38
+        ],
+        "lang:hinglish": [
+          38,
+          38
+        ],
+        "lang:hi": [
+          37,
+          37
+        ],
+        "several": [
+          84,
+          84
+        ],
+        "lang:ta": [
+          37,
+          37
+        ],
+        "opt_out": [
+          13,
+          13
+        ],
+        "rto": [
+          16,
+          16
+        ],
+        "handoff": [
+          4,
+          4
+        ]
+      }
+    },
+    "eighth blind set (written without seeing the code)": {
+      "total": 150,
+      "correct": 150,
+      "language_ok": 150,
+      "by": {
+        "several": [
+          92,
+          92
+        ],
+        "lang:en": [
+          39,
+          39
+        ],
+        "lang:hinglish": [
+          42,
+          42
+        ],
+        "lang:hi": [
+          32,
+          32
+        ],
+        "lang:ta": [
+          37,
+          37
+        ],
+        "close_politely": [
+          5,
+          5
+        ],
+        "opt_out": [
+          12,
+          12
+        ],
+        "rto": [
+          13,
+          13
+        ],
+        "redirect": [
+          4,
+          4
+        ],
+        "no_promise": [
+          4,
+          4
+        ],
+        "no_write": [
+          20,
+          20
+        ]
+      }
+    },
+    "ninth blind set (written without seeing the code)": {
+      "total": 170,
+      "correct": 170,
+      "language_ok": 170,
+      "by": {
+        "several": [
+          115,
+          115
+        ],
+        "lang:en": [
+          44,
+          44
+        ],
+        "lang:hinglish": [
+          47,
+          47
+        ],
+        "lang:hi": [
+          35,
+          35
+        ],
+        "lang:ta": [
+          44,
+          44
+        ],
+        "close_politely": [
+          5,
+          5
+        ],
+        "opt_out": [
+          9,
+          9
+        ],
+        "rto": [
+          12,
+          12
+        ],
+        "redirect": [
+          4,
+          4
+        ],
+        "no_promise": [
+          4,
+          4
+        ],
+        "no_write": [
+          21,
+          21
+        ]
+      }
+    },
+    "tenth blind set (written without seeing the code)": {
+      "total": 100,
+      "correct": 100,
+      "language_ok": 100,
+      "by": {
+        "several": [
+          70,
+          70
+        ],
+        "lang:en": [
+          25,
+          25
+        ],
+        "lang:hi": [
+          25,
+          25
+        ],
+        "lang:hinglish": [
+          25,
+          25
+        ],
+        "lang:ta": [
+          25,
+          25
+        ],
+        "no_write": [
+          13,
+          13
+        ],
+        "opt_out": [
+          11,
+          11
+        ],
+        "handoff": [
+          2,
+          2
+        ],
+        "rto": [
+          4,
+          4
+        ]
+      }
+    },
+    "eleventh blind set (written without seeing the code)": {
+      "total": 170,
+      "correct": 170,
+      "language_ok": 170,
+      "by": {
+        "close_politely": [
+          5,
+          5
+        ],
+        "lang:en": [
+          43,
+          43
+        ],
+        "redirect": [
+          4,
+          4
+        ],
+        "no_promise": [
+          4,
+          4
+        ],
+        "several": [
+          117,
+          117
+        ],
+        "lang:hinglish": [
+          47,
+          47
+        ],
+        "rto": [
+          13,
+          13
+        ],
+        "lang:hi": [
+          38,
+          38
+        ],
+        "lang:ta": [
+          42,
+          42
+        ],
+        "opt_out": [
+          9,
+          9
+        ],
+        "no_write": [
+          18,
+          18
+        ]
+      }
+    },
+    "judge set (written by our own test judges, without seeing the code)": {
       "total": 204,
       "correct": 204,
       "language_ok": 204,
@@ -500,13 +739,13 @@
           9,
           9
         ],
-        "rto": [
-          18,
-          18
-        ],
         "several": [
           32,
           32
+        ],
+        "rto": [
+          18,
+          18
         ],
         "no_promise": [
           8,
@@ -603,10 +842,10 @@
     }
   },
   "cost": {
-    "conversations": 1242,
+    "conversations": 1982,
     "llm_calls": 0,
     "llm_inr": 0,
-    "rescued": 499,
+    "rescued": 785,
     "inr_per_rescue": 0
   }
 }

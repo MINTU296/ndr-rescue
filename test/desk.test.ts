@@ -132,11 +132,30 @@ test('performance: opting out is not "resolved", and parcels still waiting count
   await a.say('STOP');
   await b.say('tomorrow evening', 'yes', 'STOP');
   const late = feed({ brand });
-  db.run('UPDATE shipments SET attempted_at=? WHERE awb=?', new Date(Date.now() - 2 * 3600_000).toISOString(), late.awb);
+  db.run('UPDATE shipments SET attempted_at=? WHERE awb=?', new Date(NOW - 2 * 3600_000).toISOString(), late.awb);
   const r = (await ops('/report?brand=Honest%20Co')).body;
   assert.deepEqual([r.contacted, r.resolved, r.rescued, r.opted_out], [2, 1, 1, 2]);
   assert.equal(r.late_not_contacted, 1);
   assert.ok(r.contacted_in_time_pct < 100);
+});
+test('performance: after a failure at night, the first message is due half an hour after the quiet hours', async () => {
+  const brand = 'Night Co',
+    failedAt = (awb: string, t: string) =>
+      db.run('UPDATE shipments SET attempted_at=? WHERE awb=?', new Date(`2026-12-${t}+05:30`).toISOString(), awb),
+    report = async () => (await ops('/report?brand=Night%20Co')).body,
+    [night, evening] = [await live({ brand }), await live({ brand })];
+  failedAt(night.n.awb, '21T23:10:00');
+  failedAt(evening.n.awb, '21T20:50:00');
+  for (const x of [night, evening]) db.run('UPDATE conversations SET contacted_at=? WHERE id=?', Date.parse('2026-12-22T09:25:00+05:30'), x.id);
+  assert.equal((await report()).contacted_in_time_pct, 50, 'only the one that failed before 21:00 is late');
+  const waiting = feed({ brand });
+  for (const [t, late] of [
+    ['22T02:00:00', 1], // due at 9:30, and it is 10:00
+    ['22T09:45:00', 0],
+  ] as const) {
+    failedAt(waiting.awb, t);
+    assert.equal((await report()).late_not_contacted, late, t);
+  }
 });
 test('the desk is told clearly why a write is refused after a return', async () => {
   const x = await live();

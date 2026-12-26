@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { allTemplates, soundsLikePromise } from '../src/agent/templates.ts';
+import { moneyTalk, soundsLikePromise } from '../src/agent/promises.ts';
+import { allTemplates } from '../src/agent/templates.ts';
 import { maskForLlm } from '../src/nlu/mask.ts';
+import { AREAS, PEOPLE } from '../src/nlu/names.ts';
 import { understandRules, type Flag } from '../src/nlu/rules.ts';
 
 // Long lists of real wordings for the three rules that must not fail: STOP, no promises, no personal details to the AI model.
@@ -87,6 +90,18 @@ const STOP = [
   'message pannadhinga',
   'STOP பண்ணுங்க',
   'இனி மெசேஜ் வரக்கூடாது',
+  'inimey message anupaadheenga',
+  'enaku msg pannadheenga',
+  'en number ah remove pannunga',
+  'dont whatsapp me',
+  'take me off your list',
+  'never text me again',
+  'please stop messaging, i already told the courier',
+  'stop spamming me you idiots',
+  'STOP. dont return my order',
+  'ab koi message nahi chahiye',
+  'मुझे मैसेज करना बंद करो',
+  'आगे से संदेश न भेजें',
 ];
 const NOT_STOP = [
   'I am at the bus stop, come tomorrow',
@@ -133,6 +148,11 @@ const NOT_STOP = [
   'stop lying, nobody came',
   'Dont stop, please deliver',
   'remove my number from the old address and deliver tomorrow',
+  'stop sending him in the morning, i am at work',
+  'stop calling me in office hours, call after 6',
+  'courier wale ko bolo message mat kare, call kare',
+  'mera number band ho gaya hai, naya number likho',
+  'mera phone band tha',
 ];
 test('STOP: every way of saying it works at once', () => {
   assert.deepEqual(
@@ -419,9 +439,74 @@ test('masking: names, places, numbers in words, and links are hidden in every la
     [],
   );
 });
+test('masking: names and areas in small letters are hidden too, also with nothing around them to give them away', () => {
+  const left = [
+    'priya sharma',
+    'its for anjali',
+    'cash is with rahul',
+    'my roommate neha has the money',
+    'the order is for my mom, sunita',
+    'thanks, vikas',
+    'no, rahul ordered it',
+    'my brother in law deepak ordered this',
+    'ye order manoj ne kiya tha',
+    'reschedule please - regards, sandeep kulkarni',
+    'i stay in vasant kunj',
+    'velachery',
+    'i work at infosys',
+  ].filter((t) => /priya|sharma|anjali|rahul|neha|sunita|vikas|deepak|manoj|sandeep|kulkarni|vasant|velachery|infosys/.test(maskForLlm(t, ndr)));
+  assert.deepEqual(left, []);
+  // Words that are a name and also say when stay readable
+  for (const t of ['10 mani ku vaanga', 'das baje aana', 'sandhya ko bhejna']) assert.equal(maskForLlm(t, ndr), t);
+});
+test('a name or an area is never taken for a time or a wish', () => {
+  const says = (t: string) => {
+    const n = understandRules(t, NOW);
+    return Boolean(n.date || n.slot || n.yes || n.no || n.flags.size);
+  };
+  const wrong = [...PEOPLE, ...AREAS].filter((w) => says(w) || says(`flat 10 ${w}`)); // "10 ambattur" was 10 am, "ramapuram" was "later" (apuram)
+  assert.deepEqual(wrong, []);
+  assert.equal(understandRules('kal shyam ko bhejna', NOW).slot, 'evening');
+  assert.equal(understandRules('shyam ko de dena', NOW).slot, null);
+});
 test('masking: ordinary messages reach the model unchanged', () => {
   assert.deepEqual(
     EVERYDAY.filter((t) => maskForLlm(t, ndr).includes('[')),
     [],
   );
+});
+
+/** Desk messages written by somebody who has not seen the filter, ₹399 due. `missed`: hints without a word about money, which still get through. */
+const DESK = JSON.parse(readFileSync(new URL('./desk-messages.json', import.meta.url), 'utf8')) as {
+  promise: string[];
+  ok: string[];
+  missed: string[];
+};
+test('desk messages: a promise is stopped or asked about, and nothing harmless is stopped', () => {
+  for (const s of DESK.promise) assert.notEqual(moneyTalk(s, 399), 'ok', s);
+  for (const s of DESK.ok) assert.notEqual(moneyTalk(s, 399), 'promise', s);
+  const asked = DESK.ok.filter((s) => moneyTalk(s, 399) === 'unclear').length;
+  assert.ok(asked <= 30, `${asked} harmless messages need a second click`);
+});
+test('desk messages: another amount than the one due, also in words', () => {
+  for (const s of [
+    'teen sau pachas de dena',
+    'साढ़े तीन सौ दे दीजिए',
+    'just hand him three fifty',
+    'முன்னூத்தி ஐம்பது குடுங்க',
+    'munnoothi ambadhu kudunga',
+    'dhai sau lagenge',
+    'give 300 and it is done',
+    '399 aapko wapas denge',
+  ])
+    assert.equal(moneyTalk(s, 399), 'promise', s);
+  for (const s of [
+    'teen sau ninyanve taiyar rakhiye',
+    'three ninety nine ready please',
+    'flat 302, second floor?',
+    'rider 300 metres door hai',
+    'आपका फ्लैट 210 है क्या?',
+  ])
+    assert.equal(moneyTalk(s, 399), 'ok', s);
+  assert.equal(moneyTalk('399 rupees please', 0), 'promise'); // nothing is due any more
 });

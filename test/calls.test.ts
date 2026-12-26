@@ -566,7 +566,7 @@ test('only Twilio can talk to the call address', async () => {
   );
 });
 test('every language and reason: understandable by the voice, no name, item, amount, address or promise', async () => {
-  const { soundsLikePromise } = await import('../src/agent/templates.ts'),
+  const { soundsLikePromise } = await import('../src/agent/promises.ts'),
     say = { en: /[A-Za-z]{4}/, hi: /[\u0900-\u097F]{3}/, ta: /[\u0B80-\u0BFF]{3}/ },
     tongue = { en: 'en-IN', hi: 'hi-IN', hinglish: 'hi-IN', ta: 'ta-IN' } as const;
   for (const language of ['en', 'hinglish', 'hi', 'ta'] as const)
@@ -596,6 +596,12 @@ test('every language and reason: understandable by the voice, no name, item, amo
       if (l !== 'en') assert.match(s, say[l], k);
       assert.doesNotMatch(s, /undefined/);
     }
+});
+test('days are said in full: "சனி" alone sounds cut off', async () => {
+  const { spokenDay } = await import('../src/voice/script.ts');
+  const now = Date.parse('2026-12-26T06:00:00Z');
+  assert.equal(spokenDay('ta', '2026-12-26', now), 'இன்று, சனிக்கிழமை, 26 டிசம்பர்');
+  assert.equal(spokenDay('hi', '2026-12-28', now), 'सोमवार, 28 दिसंबर');
 });
 test('phone numbers as the TMS writes them', () => {
   for (const p of ['9811112222', '+91 98111 12222', '09811112222', '919811112222', '0091-9811112222'])

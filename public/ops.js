@@ -28,10 +28,12 @@ const OUTCOME = {
   abusive: 'Closed politely',
   superseded: 'Replaced by a newer chat',
   failed_again: 'Booked, but failed again',
+  closed_by_desk: 'Closed by the desk',
 };
 /** "You have it", "Fatima has it", or "With the desk" when nobody gave a name. */
 const holder = (c) => (!c.desk ? STATUS.human : c.desk === M?.me ? 'You have it' : `${c.desk} has it`),
-  tagText = (c) => (c.status === 'resolved' ? (OUTCOME[c.outcome] ?? 'Resolved') : c.status === 'human' ? holder(c) : STATUS[c.status]);
+  tagText = (c) =>
+    c.status === 'resolved' || c.status === 'closed' ? (OUTCOME[c.outcome] ?? STATUS[c.status]) : c.status === 'human' ? holder(c) : STATUS[c.status];
 const LANG = { en: 'English', hinglish: 'Hinglish', hi: 'Hindi', ta: 'Tamil' },
   ACTION = { reattempt: 'Book delivery', address: 'Correct address', prepaid: 'Switch to online payment', rto: 'Confirm return' };
 const WRITE = { reattempt: 'delivery', address: 'address', 'payment-mode': 'online payment', rto: 'return', 'opt-out': 'opt-out' },
@@ -148,12 +150,65 @@ const part = (node, data, make) => {
   return true;
 };
 
+/** The labels the agent gives a message, in words the desk uses. */
+const MEANS = {
+  stop: 'wants no more messages',
+  stop_maybe: 'may want no more messages',
+  abuse: 'an insult',
+  promise: 'asks for money off or back',
+  rto: 'wants to return it',
+  want: 'wants the parcel',
+  keep: 'does not want to return it',
+  prepaid: 'wants to pay online',
+  no_prepaid: 'does not want to pay online',
+  cash: 'pays cash',
+  no_cash: 'has no cash',
+  small_change: 'the courier had no change',
+  human: 'wants a person',
+  who: 'asks who we are',
+  which: 'asks which order',
+  amount: 'asks how much to pay',
+  status: 'asks when it comes',
+  where: 'asks where the parcel is',
+  why: 'asks why we need the address',
+  slots: 'asks for the free days',
+  exact: 'asks for an exact hour',
+  huh: 'did not understand us',
+  complaint: 'a complaint',
+  grievance: 'a serious complaint',
+  later: 'not now',
+  busy: 'not that day',
+  dont_know: 'does not know',
+  wrong_person: 'wrong person',
+  not_ordered: 'did not order it',
+  received: 'says it has arrived',
+  damaged: 'says it is damaged or wrong',
+  missed: 'missed the courier',
+  paid: 'says it is paid',
+  refused: 'refused it at the door',
+  address_ok: 'the address is right',
+  address_bad: 'the address is wrong',
+  pin_same: 'the pincode is right',
+  no_landmark: 'knows no landmark',
+  handover: 'somebody else takes it',
+  call_first: 'wants a call first',
+  offtopic: 'about something else',
+  thanks: 'thanks',
+  greeting: 'a greeting',
+};
 const EVENTS = {
   ndr_received: (d) => `Delivery attempt ${d.attempt_no} failed: ${d.remark}`,
   conversation_started: (d) => `Agent started the chat in ${LANG[d.language]}`,
   customer_message: () => 'Customer wrote',
   understood: (d) => {
-    const x = [...d.flags.map((f) => f.replaceAll('_', ' ')), d.date, d.slot, d.yes && 'yes', d.no && 'no', d.address && 'address'].filter(Boolean);
+    const x = [
+      ...d.flags.map((f) => MEANS[f] ?? f.replaceAll('_', ' ')),
+      d.date && dayName(d.date),
+      d.slot,
+      d.yes && 'yes',
+      d.no && 'no',
+      d.address && 'an address',
+    ].filter(Boolean);
     return `Agent understood: ${x.join(', ') || 'unclear'}${d.by === 'llm' ? ' (AI model)' : ''}`;
   },
   pincode_checked: (d) => `Pincode ${d.pincode}: ${d.serviceable ? 'we deliver there' : d.valid ? 'we do not deliver there' : 'not valid'}`,
@@ -164,14 +219,31 @@ const EVENTS = {
   call_ended: (d) => `Phone call over: ${CALL[d.result] ?? d.result}${d.why ? ` (${d.why})` : ''}${d.seconds ? `, ${d.seconds} seconds` : ''}`,
   tms_write_started: (d) => `Saving the ${WRITE[d.action]} in the TMS`,
   tms_write_retry: () => 'TMS did not answer. Sent again with the same key, so it cannot double-book',
-  tms_write_done: (d) => `TMS saved the ${WRITE[d.action]}${d.date ? `: ${dayName(d.date)}, ${d.slot}` : ''}${d.note ? ` (${d.note})` : ''}`,
+  tms_write_done: (d) =>
+    d.late
+      ? `The TMS had already saved the ${WRITE[d.action]} that was taken back${d.date ? `: ${dayName(d.date)}, ${d.slot}` : ''}`
+      : `TMS saved the ${WRITE[d.action]}${d.date ? `: ${dayName(d.date)}, ${d.slot}` : ''}${d.note ? ` (${d.note})` : ''}`,
   tms_write_queued: (d) => `TMS is down. The ${WRITE[d.action]} will be retried`,
-  tms_write_rejected: (d) => `TMS rejected the ${WRITE[d.action]}: ${d.code}`,
-  tms_write_skipped: (d) => `Not saved: TMS already says ${d.tms_status}`,
+  tms_write_rejected: (d) =>
+    d.code === 'GAVE_UP'
+      ? `The TMS did not answer for hours, so we stopped trying to save the ${WRITE[d.action]}. Check the TMS`
+      : d.code === 'ADDRESS_NOT_SAVED'
+        ? 'No delivery booked, because the new address was not saved'
+        : `TMS rejected the ${WRITE[d.action]}: ${d.code}`,
+  tms_write_skipped: (d) =>
+    d.tms_address ? `Not saved: somebody has changed the address in the TMS to ${d.tms_address}` : `Not saved: TMS already says ${d.tms_status}`,
+  tms_write_held: (d) =>
+    `${d.who ? `${d.who} stopped` : 'The customer took back'} the ${WRITE[d.action]}${d.date ? ` for ${dayName(d.date)}, ${d.slot}` : ''}${d.sent ? '. An earlier try may have reached the TMS, so we look there' : ', before it was sent'}`,
+  tms_write_withdrawn: (d) => `Checked: the TMS does not have the ${WRITE[d.action]} that was taken back`,
   reminder_sent: () => 'Reminder sent',
   handed_to_ops: (d) => `Handed to the desk: ${d.why}`,
   asked_desk_again: (d) => `Still waiting for the desk: ${d.why}`,
-  tms_write_replaced: (d) => `Not sent: the customer changed the ${WRITE[d.action]} before the TMS answered`,
+  tms_write_replaced: (d) =>
+    `Replaced${d.by?.date ? ` by ${dayName(d.by.date)}, ${d.by.slot}` : ''} before the TMS confirmed the ${WRITE[d.action]}. The first one may have arrived, and the new one corrects it`,
+  other_city: (d) => `The new address is in ${d.to}. The parcel is in ${d.from}`,
+  courier_complaint: () => 'Customer complained about the courier',
+  booking_checked: (d) => `${d.who ?? 'Desk'} checked the booking`,
+  closed_by_desk: (d) => `${d.who ?? 'Desk'} closed the chat`,
   resolved: (d) => `Resolved: ${OUTCOME[d.outcome] ?? d.outcome}`,
   closed_politely: () => 'Closed politely',
   opted_out: (d) =>
@@ -182,8 +254,8 @@ const EVENTS = {
   message_recovered: () => 'Message picked up again after a restart',
   taken_over: (d) => `${d.who ?? 'A person'} took over${d.from ? ` from ${d.from}` : ''}`,
   released_to_agent: (d) => `${d.who ? `${d.who} gave it` : 'Given'} back to the agent`,
-  ops_message: (d) => `${d.who ?? 'Desk'} wrote`,
-  ops_action: (d) => `${d.who ?? 'Desk'} action: ${WRITE[d.action]}${d.over ? `, replacing ${dayName(d.over.date)}, ${d.over.slot}` : ''}`,
+  ops_message: (d) => `${d.who ?? 'Desk'} wrote${d.warned ? ' about money, after a warning' : ''}`,
+  ops_action: (d) => `${d.who ?? 'Desk'} fixed it: ${WRITE[d.action]}${d.over ? `, replacing ${dayName(d.over.date)}, ${d.over.slot}` : ''}`,
   phone_shown: (d) => `${d.who ?? 'Desk'} looked up the phone number`,
   confirmed_not_saved: (d) => `The customer confirmed the ${WRITE[d.action]} before opting out, but the TMS did not save it`,
   failed_again: () => 'Failed again while a person has this chat',
@@ -197,7 +269,7 @@ const TMS_EVENT = {
   RTO_CONFIRMED: 'Return confirmed',
   CUSTOMER_OPTED_OUT: 'Customer opted out',
 };
-const KEY = new Set(['resolved', 'tms_write_done', 'conversation_started', 'customer_confirmed', 'call_answered']),
+const KEY = new Set(['resolved', 'tms_write_done', 'conversation_started', 'customer_confirmed', 'call_answered', 'booking_checked']),
   WARN = new Set([
     'ndr_received',
     'handed_to_ops',
@@ -209,6 +281,9 @@ const KEY = new Set(['resolved', 'tms_write_done', 'conversation_started', 'cust
     'failed_again',
     'confirmed_not_saved',
     'tms_changed',
+    'tms_write_held',
+    'other_city',
+    'courier_complaint',
   ]);
 
 const eventRow = (e) =>
@@ -328,10 +403,13 @@ async function loadMetrics() {
   $('sync').textContent = !p.on
     ? 'No TMS key set, so no failed deliveries come in'
     : p.error
-      ? `TMS sync failing, trying again: ${p.error}`
+      ? `The TMS does not answer (${p.error}). Last read ${p.last_sync ? `${since(p.last_sync)} ago` : 'never'}, trying again`
       : p.last_sync
         ? `TMS checked ${since(p.last_sync)} ago`
         : `Loading failed deliveries: ${num(p.seen)}${p.total ? ` of ${num(p.total)}` : ''}`;
+  $('paused').hidden = !p.paused;
+  $('paused').firstElementChild.textContent = `${p.paused === M.me ? 'You have' : `${p.paused} has`} paused the agent.`;
+  $('pause').hidden = Boolean(p.paused);
   $('waiting-note').textContent = !p.on
     ? 'Set TMS_API_KEY to load failed deliveries.'
     : p.auto
@@ -350,6 +428,34 @@ async function loadMetrics() {
     s.value = v;
   }
 }
+$('pause').onclick = () =>
+  act($('pause'), async () => {
+    if (
+      !(await confirmBox(
+        'Pause the agent?',
+        'It stops at once: no messages, no calls, nothing saved in the TMS. Customers who write get you instead, and STOP still works. What they have confirmed already waits until you turn it on again, and you can stop it chat by chat.',
+        'Pause it',
+        true,
+      ))
+    )
+      return;
+    await api('/pause', 'POST', { on: true });
+    await loadMetrics();
+  });
+$('resume').onclick = () =>
+  act($('resume'), async () => {
+    if (
+      !(await confirmBox(
+        'Turn the agent on again?',
+        'It answers customers again, and sends to the TMS what has been waiting. Chats that came to the desk stay there until you give them back.',
+        'Turn it on',
+      ))
+    )
+      return;
+    await api('/pause', 'POST', { on: false });
+    toast('The agent is on.');
+    await loadMetrics();
+  });
 $('outreach').onclick = () =>
   act($('outreach'), async () => {
     const on = !M.pilot.auto;
@@ -411,7 +517,7 @@ const loadList = latest(
         ? [
             ...rows.map((c) => {
               // Without a "since" the desk has replied, and it is the customer's turn.
-              const desk = (c.status === 'needs_ops' || c.status === 'human') && c.since !== null,
+              const desk = view !== 'check' && (c.status === 'needs_ops' || c.status === 'human') && c.since !== null,
                 mins = (Date.now() - c.since) / 60000,
                 reply = c.status === 'human' && c.last_role === 'customer',
                 news = desk && (reply ? c.last_text : c.new_text);
@@ -423,21 +529,31 @@ const loadList = latest(
                   { className: 'row' },
                   el('b', { textContent: c.customer_name }),
                   el('span', {
-                    className: desk && mins >= LATE_MIN ? 'late' : 'meta',
-                    textContent: desk
-                      ? `waiting ${span(mins)}`
-                      : c.status === 'human'
-                        ? `replied ${since(c.updated_at)} ago`
-                        : `${since(c.updated_at)} ago`,
+                    className: (desk && mins >= LATE_MIN) || c.other_city ? 'late' : 'meta',
+                    textContent:
+                      view === 'check'
+                        ? c.other_city
+                          ? 'other city'
+                          : ''
+                        : desk
+                          ? `waiting ${span(mins)}`
+                          : c.status === 'human'
+                            ? `replied ${since(c.updated_at)} ago`
+                            : `${since(c.updated_at)} ago`,
                   }),
                 ),
                 el('div', {
                   className: 'clip',
-                  textContent: news
-                    ? `“${news}”`
-                    : c.needs_ops && (desk || c.status !== 'human')
-                      ? c.needs_ops[0].toUpperCase() + c.needs_ops.slice(1)
-                      : (c.last_role === 'customer' ? '' : 'Us: ') + (c.last_text ?? 'No messages'),
+                  textContent:
+                    view === 'check'
+                      ? c.booked_date
+                        ? `${dayName(c.booked_date)}, ${c.booked_slot}`
+                        : 'Goes back to the seller'
+                      : news
+                        ? `“${news}”`
+                        : c.needs_ops && (desk || c.status !== 'human')
+                          ? c.needs_ops[0].toUpperCase() + c.needs_ops.slice(1)
+                          : (c.last_role === 'customer' ? '' : 'Us: ') + (c.last_text ?? 'No messages'),
                 }),
                 el(
                   'div',
@@ -470,7 +586,9 @@ function nothing(counts) {
         textContent:
           view === 'desk'
             ? 'Nobody is waiting for you. The agent hands a chat over when a customer asks for a person or it is stuck.'
-            : 'No chats here.',
+            : view === 'check'
+              ? 'Everything the agent has booked has been checked.'
+              : 'No chats here.',
       }),
     ];
   if ($('mine').checked) return [el('p', { textContent: 'You have not taken over any chat.' })];
@@ -483,8 +601,16 @@ function nothing(counts) {
 
 // ---------- One chat ----------
 const box = { bar: el('div', { className: 'bar' }), why: el('div'), log: el('div', { className: 'log', tabIndex: 0 }), compose: el('div') },
-  side = { brief: el('section'), ship: el('section'), phone: el('section'), acts: el('section'), tl: el('section') };
+  side = {
+    wait: el('section', { className: 'stops' }),
+    brief: el('section'),
+    ship: el('section'),
+    phone: el('section'),
+    acts: el('section'),
+    tl: el('section'),
+  };
 box.log.setAttribute('aria-label', 'Messages');
+const drafts = new Map(); // what somebody has typed and not sent, by chat
 const checked = new Map(); // when we last asked the TMS about a chat: it allows only 30 calls a minute
 const loadConv = latest(
   (id) => (id ? api('/conversations/' + id) : null),
@@ -506,7 +632,7 @@ const loadConv = latest(
                 stat('Contacted', num(M.contacted)),
                 stat('Replied', num(M.replied)),
                 stat('Rescued', `${num(M.rescued)} (${Math.round(M.rescued_pct)}%)`),
-                stat('Cost per rescue', M.cost_per_rescue_inr === null ? '–' : `₹${M.cost_per_rescue_inr.toFixed(2)}`),
+                stat('Cost per rescue', M.cost_inr && M.cost_per_rescue_inr !== null ? `₹${M.cost_per_rescue_inr.toFixed(2)}` : '–'),
               )
             : null,
           el('p', { textContent: 'Pick a chat to read it, step in, or fix the delivery yourself.' }),
@@ -533,10 +659,12 @@ const loadConv = latest(
       again = () => Promise.all([loadConv(id), loadList(), loadMetrics()]);
 
     const atEnd = fresh || box.log.scrollHeight - box.log.scrollTop - box.log.clientHeight < 60; // measured before anything below changes the height
-    part(box.bar, [id, c.status, c.outcome, c.lang, c.desk, M?.me], () => {
+    part(box.bar, [id, c.status, c.outcome, c.lang, c.desk, c.to_check, M?.me], () => {
       const mine = human && !other,
+        close = el('button', { textContent: 'Close chat' }),
+        fine = el('button', { className: 'primary', textContent: 'Checked, it is right' }),
         take = el('button', {
-          className: mine ? '' : other ? '' : 'primary',
+          className: mine || other || c.to_check ? '' : 'primary',
           textContent: mine ? 'Give back to agent' : other ? `Take over from ${other}` : 'Take over',
         });
       take.onclick = () =>
@@ -554,6 +682,21 @@ const loadConv = latest(
           await again();
           if (!mine) $('reply')?.focus();
         });
+      close.onclick = () =>
+        act(close, async () => {
+          if (!(await confirmBox('Close this chat?', 'The customer gets no message about it. If they write again, the agent answers.', 'Close chat')))
+            return;
+          await api(`${path}/close`, 'POST', {});
+          toast('Closed.');
+          await again();
+        });
+      fine.onclick = () =>
+        act(fine, async () => {
+          const next = view === 'check' && $('list').querySelector(`[data-id="${id}"]`)?.closest('li').nextElementSibling?.querySelector('[data-id]');
+          await api(`${path}/checked`, 'POST', {});
+          await again();
+          if (next) location.hash = 'queue/' + next.dataset.id;
+        });
       const back = el('button', { id: 'back', textContent: 'Back' });
       back.onclick = () => {
         location.hash = 'queue';
@@ -567,7 +710,7 @@ const loadConv = latest(
           el('div', { className: 'meta', textContent: `${c.brand}, ${REASON[c.reason] ?? c.reason}, ${LANG[c.lang]}` }),
         ),
         el('span', { className: 'tag ' + c.status, textContent: tagText(c) }),
-        !out && take,
+        el('div', { className: 'acts' }, c.to_check && fine, !out && take, (mine || c.status === 'needs_ops') && close),
       ];
     });
     part(box.why, [c.needs_ops, human], () =>
@@ -608,6 +751,43 @@ const loadConv = latest(
       c.address_done && ['Address', 'Corrected in the TMS'],
       d.call_first && ['Note', 'Call before delivery'],
     ].filter(Boolean);
+    side.wait.hidden = !c.waiting.length;
+    part(side.wait, [id, c.waiting, M?.pilot.paused], () => {
+      const b = el('button', { className: 'danger', textContent: 'Do not save this' });
+      b.onclick = () =>
+        act(b, async () => {
+          if (
+            !(await confirmBox(
+              'Stop it before it is saved?',
+              'The customer has heard that it is being saved, so you get this chat and should write to them.',
+              'Stop it',
+              true,
+            ))
+          )
+            return;
+          await api(`${path}/stop`, 'POST', {});
+          toast('Stopped. You have this chat now.');
+          await again();
+          $('reply')?.focus();
+        });
+      return [
+        el('h3', { textContent: 'Not in the TMS yet' }),
+        el(
+          'ul',
+          {},
+          ...c.waiting.map((w) =>
+            el('li', {
+              textContent: `${ACTION[w.action === 'payment-mode' ? 'prepaid' : w.action]}${w.date ? `: ${dayName(w.date)}, ${w.slot}` : w.line1 ? `: ${w.line1}, ${w.pincode}` : ''}`,
+            }),
+          ),
+        ),
+        el('p', {
+          className: 'meta',
+          textContent: M?.pilot.paused ? 'It waits because the agent is paused.' : 'The TMS has not confirmed it, and we keep trying.',
+        }),
+        !other && b,
+      ].filter(Boolean);
+    });
     part(side.brief, [id, known], () => [
       el('h3', { textContent: 'So far' }),
       known.length ? facts(known) : el('p', { className: 'meta', textContent: 'Nothing yet.' }),
@@ -716,19 +896,31 @@ function compose(path, human, out, again, other) {
       el('option', { value: '', textContent: 'Ready answers in the customer’s language' }),
       ...C.canned.map((x) => el('option', { value: x.label, textContent: x.label })),
     );
+  t.value = drafts.get(path) ?? '';
+  const keep = () => (t.value.trim() ? drafts.set(path, t.value) : drafts.delete(path));
+  t.oninput = keep;
   t.setAttribute('aria-label', 'Write to the customer');
   s.setAttribute('aria-label', 'Ready answers');
   s.onchange = () => {
     const x = C.canned.find((k) => k.label === s.value);
     if (x) t.value = (t.value.trim() + '\n' + x.text).trim();
+    keep();
     s.value = '';
     t.focus();
   };
   const send = () =>
     act(b, async () => {
       if (!t.value.trim()) return;
-      await api(path + '/message', 'POST', { text: t.value });
+      const text = t.value;
+      try {
+        await api(path + '/message', 'POST', { text });
+      } catch (e) {
+        if (e.code !== 'MONEY') throw e;
+        if (!(await confirmBox('Does this promise anything?', e.message, 'It promises nothing, send it'))) return;
+        await api(path + '/message', 'POST', { text, sure: true });
+      }
       t.value = '';
+      keep();
       await again();
     });
   b.onclick = send;
@@ -1052,6 +1244,7 @@ const loadReport = latest(
                 {},
                 target(
                   'First message within 30 minutes of the failure' +
+                    (M.quiet_hours[0] === M.quiet_hours[1] ? '' : `, or by ${M.quiet_hours[1]}:30 after a failure at night`) +
                     (r.late_not_contacted ? ` (${num(r.late_not_contacted)} are late and still waiting)` : ''),
                   r.contacted_in_time_pct === null ? null : `${Math.round(r.contacted_in_time_pct)}%`,
                   '100%',
@@ -1065,10 +1258,10 @@ const loadReport = latest(
                   r.median_minutes === null ? null : r.median_minutes < 120,
                 ),
                 target(
-                  'Cost per rescue',
-                  r.cost_per_rescue_inr === null ? null : `₹${r.cost_per_rescue_inr.toFixed(2)}`,
+                  `Cost per rescue${r.cost_inr ? '' : ' (no AI or phone cost so far, and no message price is set)'}`,
+                  r.cost_inr && r.cost_per_rescue_inr !== null ? `₹${r.cost_per_rescue_inr.toFixed(2)}` : null,
                   'under ₹10',
-                  r.cost_per_rescue_inr === null ? null : r.cost_per_rescue_inr < 10,
+                  r.cost_inr && r.cost_per_rescue_inr !== null ? r.cost_per_rescue_inr < 10 : null,
                 ),
               ),
             ),

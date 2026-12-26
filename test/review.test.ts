@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { boot, runSample, type Sample, type World } from '../eval/harness.ts';
 import { readFileSync } from 'node:fs';
-import { soundsLikePromise } from '../src/agent/templates.ts';
+import { soundsLikePromise } from '../src/agent/promises.ts';
 import { parseAddress, swapInAddress } from '../src/nlu/address.ts';
+import { correctNames } from '../src/nlu/corrections.ts';
 import { maskForLlm } from '../src/nlu/mask.ts';
 import { rulesAreEnough, understandRules, type Flag } from '../src/nlu/rules.ts';
 
@@ -551,9 +552,11 @@ test('the old address and a past return are not a refusal', () => {
   for (const t of ['இது எனக்கு இனிமே தேவைப்படாது', 'अब जरूरत नहीं है इसकी', "Pls don't deliver", "please don't send it"]) assert.ok(has(t, 'rto'), t);
 });
 test('"402, not 204" corrects the house number', () => {
-  assert.equal(swapInAddress('फ्लैट 204, गुलमोहर हाइट्स', '204 नहीं 402 लिखिए, गलती हो गई'), 'फ्लैट 402, गुलमोहर हाइट्स');
-  assert.equal(swapInAddress('8-2-41, Road No 12', "it's 8-2-14 not 41, my mistake"), '8-2-14, Road No 12');
-  assert.equal(swapInAddress('Flat 12, Hill Road', 'house 7 and 9'), null);
+  const fixed = (line1: string, said: string) => correctNames(said, { line1, landmark: null })?.line1 ?? swapInAddress(line1, said);
+  assert.equal(fixed('फ्लैट 204, गुलमोहर हाइट्स', '204 नहीं 402 लिखिए, गलती हो गई'), 'फ्लैट 402, गुलमोहर हाइट्स');
+  assert.equal(fixed('8-2-41, Road No 12', "it's 8-2-14 not 41, my mistake"), '8-2-14, Road No 12');
+  assert.equal(fixed('8-2-41, Road No 12', "it's 14 not 41, my mistake"), '8-2-14, Road No 12');
+  assert.equal(fixed('Flat 12, Hill Road', 'house 7 and 9'), null);
 });
 test('a phone number or "5 minutes" is no part of an address', async () => {
   const a = await chat({}, 'flat 12, Hill Road, 400050 near Mehboob Studio, the guard can call me on 9000000021', 'yes');
@@ -619,7 +622,7 @@ test('no stray words are saved in an address', () => {
     'கணபதி பேக்கரி',
     '560041',
   ]);
-  assert.equal(p('Flat 1104, B wing, Palm Crest CHS, Khar West 400052. Landmark is the Union Bank ATM next door')[1], 'the Union Bank ATM');
+  assert.equal(p('Flat 1104, B wing, Palm Crest CHS, Khar West 400052. Landmark is the Union Bank ATM next door')[1], 'Union Bank ATM');
   for (const t of [
     'லேண்ட்மார்க் எதுவும் இல்ல',
     'landmark koi nahi hai',

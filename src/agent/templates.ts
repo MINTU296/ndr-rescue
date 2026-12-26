@@ -1,5 +1,5 @@
 import type { Address, Slot } from '../tms/client.ts';
-import { clean, type Lang } from '../nlu/text.ts';
+import type { Lang } from '../nlu/text.ts';
 import { weekday } from '../nlu/when.ts';
 
 // Every sentence the agent can say. The LLM never writes to customers, so it cannot promise anything.
@@ -54,7 +54,7 @@ const T = {
     en: () => 'Our courier could not reach you. Would you like it delivered again? Tell me the day and time: morning, afternoon or evening.',
     hinglish: () => 'Humara courier aap tak pahunch nahi paya. Kya dobara delivery karni hai? Din aur time batayein: subah, dopahar ya shaam.',
     hi: () => 'हमारा कूरियर आप तक पहुँच नहीं पाया। क्या दोबारा डिलीवरी करनी है? दिन और समय बताएँ: सुबह, दोपहर या शाम।',
-    ta: () => 'எங்கள் கூரியரால் உங்களை தொடர்பு கொள்ள முடியவில்லை. மீண்டும் டெலிவரி செய்யவா? நாளும் நேரமும் சொல்லுங்கள்: காலை, மதியம் அல்லது மாலை.',
+    ta: () => 'எங்கள் கூரியரால் உங்களைத் தொடர்புகொள்ள முடியவில்லை. மீண்டும் டெலிவரி செய்யவா? நாளும் நேரமும் சொல்லுங்கள்: காலை, மதியம் அல்லது மாலை.',
   },
   open_ADDRESS_ISSUE: {
     en: () => 'Our courier could not find your address. Please send the full address: house number and street, a landmark, and the 6-digit pincode.',
@@ -78,9 +78,9 @@ const T = {
   },
   open_CUSTOMER_REFUSED: {
     en: () => 'The courier marked this order as refused. Do you still want it delivered, or should we return it?',
-    hinglish: () => 'Courier ne likha hai ki aapne order lene se mana kiya. Kya aapko yeh delivery chahiye, ya return kar dein?',
-    hi: () => 'कूरियर ने लिखा है कि आपने ऑर्डर लेने से मना किया। क्या आपको यह डिलीवरी चाहिए, या इसे वापस भेज दें?',
-    ta: () => 'நீங்கள் ஆர்டரை மறுத்ததாக கூரியர் பதிவு செய்துள்ளார். உங்களுக்கு டெலிவரி வேண்டுமா, அல்லது திருப்பி அனுப்பவா?',
+    hinglish: () => 'Courier ke record mein hai ki yeh order nahi liya gaya. Kya aapko yeh delivery chahiye, ya return kar dein?',
+    hi: () => 'कूरियर के रिकॉर्ड में लिखा है कि यह ऑर्डर नहीं लिया गया। क्या आपको यह डिलीवरी चाहिए, या इसे वापस भेज दें?',
+    ta: () => 'இந்த ஆர்டர் வாங்கப்படவில்லை என்று கூரியர் பதிவு செய்துள்ளார். உங்களுக்கு டெலிவரி வேண்டுமா, அல்லது திருப்பி அனுப்பவா?',
   },
   /** For brands that do not take online payment, or handle returns themselves: we do not offer what the agent may not do. */
   open_cash_only: {
@@ -94,9 +94,9 @@ const T = {
   open_refused_deliver: {
     en: () => 'The courier marked this order as refused. Do you still want it delivered? Tell me the day and time: morning, afternoon or evening.',
     hinglish: () =>
-      'Courier ne likha hai ki aapne order lene se mana kiya. Kya aapko yeh delivery chahiye? Din aur time batayein: subah, dopahar ya shaam.',
-    hi: () => 'कूरियर ने लिखा है कि आपने ऑर्डर लेने से मना किया। क्या आपको यह डिलीवरी चाहिए? दिन और समय बताएँ: सुबह, दोपहर या शाम।',
-    ta: () => 'நீங்கள் ஆர்டரை மறுத்ததாக கூரியர் பதிவு செய்துள்ளார். உங்களுக்கு டெலிவரி வேண்டுமா? நாளும் நேரமும் சொல்லுங்கள்: காலை, மதியம் அல்லது மாலை.',
+      'Courier ke record mein hai ki yeh order nahi liya gaya. Kya aapko yeh delivery chahiye? Din aur time batayein: subah, dopahar ya shaam.',
+    hi: () => 'कूरियर के रिकॉर्ड में लिखा है कि यह ऑर्डर नहीं लिया गया। क्या आपको यह डिलीवरी चाहिए? दिन और समय बताएँ: सुबह, दोपहर या शाम।',
+    ta: () => 'இந்த ஆர்டர் வாங்கப்படவில்லை என்று கூரியர் பதிவு செய்துள்ளார். உங்களுக்கு டெலிவரி வேண்டுமா? நாளும் நேரமும் சொல்லுங்கள்: காலை, மதியம் அல்லது மாலை.',
   },
   want_only: {
     en: () => 'Should we deliver this order again?',
@@ -130,8 +130,8 @@ const T = {
   },
   ask_day: {
     en: (p) => `Which day should we come in the ${p.slot}? Available: ${p.days}.`,
-    hinglish: (p) => `Kis din ${p.slot} ko aayein? Available: ${p.days}.`,
-    hi: (p) => `किस दिन ${p.slot} को आएँ? उपलब्ध: ${p.days}।`,
+    hinglish: (p) => `Kis din ${p.slot === 'subah' ? p.slot : `${p.slot} ko`} aayein? Available: ${p.days}.`,
+    hi: (p) => `किस दिन ${p.slot === 'सुबह' ? p.slot : `${p.slot} को`} आएँ? उपलब्ध: ${p.days}।`,
     ta: (p) => `எந்த நாள் ${p.slot} வரட்டும்? கிடைக்கும் நாட்கள்: ${p.days}.`,
   },
   bad_sunday: {
@@ -200,11 +200,26 @@ const T = {
     hi: (p) => `एक बार जाँच लें:\n${p.list}\nक्या यह सही है? "हाँ" लिखें, या बताएँ क्या बदलना है।`,
     ta: (p) => `ஒருமுறை சரிபாருங்கள்:\n${p.list}\nஇது சரியா? "ஆம்" என்று அனுப்புங்கள், அல்லது என்ன மாற்ற வேண்டும் என்று சொல்லுங்கள்.`,
   },
+  /** The landmark is asked for here and not in a round of its own: it helps the courier, but the address can be saved without it. */
+  confirm_landmark: {
+    en: (p) => `Please check:\n${p.list}\nIf a shop, temple or other landmark is near it, tell me its name. If all is right, reply YES.`,
+    hinglish: (p) =>
+      `Ek baar check karein:\n${p.list}\nPaas mein koi dukaan, mandir ya landmark ho toh uska naam batayein. Sab sahi hai toh HAAN likhein.`,
+    hi: (p) => `एक बार जाँच लें:\n${p.list}\nपास में कोई दुकान, मंदिर या लैंडमार्क हो तो उसका नाम बताएँ। सब सही है तो "हाँ" लिखें।`,
+    ta: (p) =>
+      `ஒருமுறை சரிபாருங்கள்:\n${p.list}\nஅருகில் கடை, கோவில் அல்லது வேறு அடையாளம் இருந்தால் அதன் பெயரைச் சொல்லுங்கள். எல்லாம் சரியாக இருந்தால் "ஆம்" என்று அனுப்புங்கள்.`,
+  },
   li_address: {
     en: (p) => `• New address: ${p.addr}`,
     hinglish: (p) => `• Naya address: ${p.addr}`,
     hi: (p) => `• नया पता: ${p.addr}`,
     ta: (p) => `• புதிய முகவரி: ${p.addr}`,
+  },
+  li_city: {
+    en: (p) => `• This is in another city. The order was going to ${p.from}`,
+    hinglish: (p) => `• Yeh doosre sheher mein hai. Order ${p.from} ja raha tha`,
+    hi: (p) => `• यह दूसरे शहर में है। ऑर्डर ${p.from} जा रहा था`,
+    ta: (p) => `• இது வேறு ஊரில் உள்ளது. ஆர்டர் ${p.from} செல்ல இருந்தது`,
   },
   li_prepaid: {
     en: (p) => `• Pay ₹${p.amount} online with a payment link instead of cash`,
@@ -298,6 +313,30 @@ const T = {
     hi: (p) => `देय राशि ₹${p.amount} है।`,
     ta: (p) => `செலுத்த வேண்டிய தொகை ₹${p.amount}.`,
   },
+  exact_time: {
+    en: () => 'I can only book morning, afternoon or evening, not an exact time.',
+    hinglish: () => 'Main sirf subah, dopahar ya shaam book kar sakta hoon, exact time nahi bata sakta.',
+    hi: () => 'मैं केवल सुबह, दोपहर या शाम बुक कर सकता हूँ, सटीक समय नहीं बता सकता।',
+    ta: () => 'காலை, மதியம் அல்லது மாலை என்று மட்டுமே பதிவு செய்ய முடியும், சரியான மணி நேரம் சொல்ல முடியாது.',
+  },
+  small_change: {
+    en: (p) => `Please keep the exact amount ready, ₹${p.amount}, or tell me if you want to pay online.`,
+    hinglish: (p) => `Is baar ₹${p.amount} khulle rakhein, ya online pay karna ho toh batayein.`,
+    hi: (p) => `इस बार ₹${p.amount} खुले रखें, या ऑनलाइन भुगतान करना हो तो बताएँ।`,
+    ta: (p) => `இந்த முறை ₹${p.amount} சில்லறையாக வைத்திருங்கள், அல்லது ஆன்லைனில் செலுத்த வேண்டுமென்றால் சொல்லுங்கள்.`,
+  },
+  call_first: {
+    en: () => 'Noted. I will ask the courier to call before coming.',
+    hinglish: () => 'Theek hai, courier ko likh dunga ki aane se pehle call karein.',
+    hi: () => 'ठीक है, कूरियर को लिख दूँगा कि आने से पहले फ़ोन करें।',
+    ta: () => 'சரி, வருவதற்கு முன் அழைக்கும்படி கூரியருக்கு எழுதுகிறேன்.',
+  },
+  call_first_late: {
+    en: () => 'The booking is already saved, so I cannot add a note for the courier. Please keep your phone on.',
+    hinglish: () => 'Booking save ho chuki hai, isliye ab courier ke liye note nahi jod sakta. Phone on rakhein.',
+    hi: () => 'बुकिंग सेव हो चुकी है, इसलिए अब कूरियर के लिए नोट नहीं जोड़ सकता। कृपया फ़ोन चालू रखें।',
+    ta: () => 'பதிவு ஏற்கனவே சேமிக்கப்பட்டுவிட்டது, அதனால் கூரியருக்கு குறிப்பு சேர்க்க முடியாது. போனை ஆன் செய்து வைத்திருங்கள்.',
+  },
   where: {
     en: () => 'The last delivery attempt did not work. The courier will bring the parcel again on the day you choose.',
     hinglish: () => 'Pichhli baar delivery nahi ho payi. Aap jo din chunenge, courier us din parcel dobara layega.',
@@ -334,6 +373,46 @@ const T = {
     hi: () => 'ठीक है, अभी कुछ नहीं बदला। क्या बदलना है?',
     ta: () => 'சரி, இன்னும் எதுவும் மாற்றவில்லை. என்ன மாற்ற வேண்டும்?',
   },
+  ask_change: { en: () => 'What should I change?', hinglish: () => 'Kya badalna hai?', hi: () => 'क्या बदलना है?', ta: () => 'என்ன மாற்ற வேண்டும்?' },
+  /** They go back on a decision that the TMS has not confirmed. The first of each pair is for when we know that it was not saved. */
+  not_saved: {
+    en: () => 'Okay, I have not saved that.',
+    hinglish: () => 'Theek hai, maine woh save nahi kiya hai.',
+    hi: () => 'ठीक है, मैंने वह सेव नहीं किया है।',
+    ta: () => 'சரி, அதை நான் பதிவு செய்யவில்லை.',
+  },
+  stopping: {
+    en: () => 'Okay, I will not save that. If it went through already, I will tell you here.',
+    hinglish: () => 'Theek hai, main woh save nahi karunga. Agar pehle hi save ho chuka hai, toh yahin bataunga.',
+    hi: () => 'ठीक है, मैं वह सेव नहीं करूँगा। अगर वह पहले ही सेव हो चुका है, तो यहीं बताऊँगा।',
+    ta: () => 'சரி, அதை பதிவு செய்ய மாட்டேன். ஏற்கனவே பதிவாகியிருந்தால் இங்கேயே சொல்கிறேன்.',
+  },
+  rto_stopped: {
+    en: () => 'Okay, I have stopped the return.',
+    hinglish: () => 'Theek hai, maine return rok diya hai.',
+    hi: () => 'ठीक है, मैंने वापसी रोक दी है।',
+    ta: () => 'சரி, ரிட்டர்னை நிறுத்திவிட்டேன்.',
+  },
+  rto_stopping: {
+    en: () => 'Okay, I am stopping the return. If it went through already, I will tell you here.',
+    hinglish: () => 'Theek hai, main return rok raha hoon. Agar woh pehle hi ho chuka hai, toh yahin bataunga.',
+    hi: () => 'ठीक है, मैं वापसी रोक रहा हूँ। अगर वह पहले ही हो चुकी है, तो यहीं बताऊँगा।',
+    ta: () => 'சரி, ரிட்டர்னை நிறுத்துகிறேன். அது ஏற்கனவே பதிவாகியிருந்தால் இங்கேயே சொல்கிறேன்.',
+  },
+  was_saved: {
+    en: (p) =>
+      `Your earlier answer was already saved, so the delivery is booked for ${p.when}. If that does not suit you, tell me another day and time.`,
+    hinglish: (p) =>
+      `Aapka pehla jawab save ho chuka tha, isliye delivery ${p.when} ke liye book hai. Agar yeh theek nahi hai toh doosra din aur time batayein.`,
+    hi: (p) => `आपका पहला जवाब सेव हो चुका था, इसलिए डिलीवरी ${p.when} के लिए बुक है। अगर यह ठीक नहीं है तो दूसरा दिन और समय बताएँ।`,
+    ta: (p) => `உங்கள் முதல் பதில் ஏற்கனவே பதிவாகிவிட்டது. டெலிவரி நேரம்: ${p.when}. இது வசதி இல்லையென்றால் வேறு நாளும் நேரமும் சொல்லுங்கள்.`,
+  },
+  was_saved_rto: {
+    en: () => 'Sorry, the return was already saved before your message came.',
+    hinglish: () => 'Maaf kijiye, aapke message se pehle hi return save ho chuka tha.',
+    hi: () => 'क्षमा करें, आपके संदेश से पहले ही वापसी सेव हो चुकी थी।',
+    ta: () => 'மன்னிக்கவும், உங்கள் செய்தி வருவதற்கு முன்பே ரிட்டர்ன் பதிவாகிவிட்டது.',
+  },
   want_or_return: {
     en: () => 'Should we deliver this order again, or return it?',
     hinglish: () => 'Yeh order dobara deliver karein, ya return kar dein?',
@@ -363,14 +442,14 @@ const T = {
   },
   handoff: {
     en: () => 'I am passing this to our team. A person will reply to you here.',
-    hinglish: () => 'Main yeh apni team ko de raha hoon. Koi vyakti aapko yahin reply karega.',
-    hi: () => 'मैं यह अपनी टीम को दे रहा हूँ। कोई व्यक्ति आपको यहीं जवाब देगा।',
+    hinglish: () => 'Main aapki baat apni team tak pahuncha raha hoon. Team se koi aapko yahin reply karega.',
+    hi: () => 'मैं आपकी बात अपनी टीम तक पहुँचा रहा हूँ। टीम से कोई आपको यहीं जवाब देगा।',
     ta: () => 'இதை எங்கள் குழுவிடம் ஒப்படைக்கிறேன். ஒருவர் உங்களுக்கு இங்கேயே பதில் அளிப்பார்.',
   },
   person_coming: {
     en: () => 'Our team has your message. A person will reply to you here.',
-    hinglish: () => 'Aapka message humari team ke paas hai. Koi vyakti aapko yahin reply karega.',
-    hi: () => 'आपका संदेश हमारी टीम के पास है। कोई व्यक्ति आपको यहीं जवाब देगा।',
+    hinglish: () => 'Aapka message humari team ke paas hai. Team se koi aapko yahin reply karega.',
+    hi: () => 'आपका संदेश हमारी टीम के पास है। टीम से कोई आपको यहीं जवाब देगा।',
     ta: () => 'உங்கள் செய்தி எங்கள் குழுவிடம் உள்ளது. ஒருவர் உங்களுக்கு இங்கேயே பதில் அளிப்பார்.',
   },
   wrong_person: {
@@ -391,121 +470,3 @@ const T = {
 export type Key = keyof typeof T;
 export const say = (l: Lang, k: Key, p: P = {}): string => (T[k] as Row)[l](p);
 export const allTemplates = T as Record<string, Row>;
-
-/** Stops a human on the desk from repeating last year's "10% off" mistake. */
-const PROMISE = new RegExp(
-  [
-    'dis ?-?counts?\\b|diskount|\\bd[ia]?sc?o?u?nts?\\b|\\brefu?nd\\b(?<!refund)|\\brfnd\\b|\\brefudn\\b',
-    '\\b(?:rebate|concession|gift ?card)s?\\b|\\b(?:store|wallet|goodwill|shop) credits?\\b',
-    '(?<!(?:your|about|about the|regarding|for|for a|the) )refund(?!\\s+(?:request|status|query|policy|team|page|ke (?:liye|ba+re me\\w*) (?:aap )?(?:brand|seller|company|dukaan) (?:se|ko) (?:baat|sampark|contact|call|pu?oo?chh?\\w*)(?: ka?r\\w*| ki\\w+)?\\s*$))|(?:give|get|process|arrange|do|issue|initiate|start)\\w*\\s+(?:you\\s+)?(?:(?:your|a|the|full)\\s+)*refund|(?:your|the) refund (?:will|is|has|shall)',
-    'cash ?-?back',
-    'compensat\\w*',
-    'vouchers?(?!\\s+(?:office|shop|counter))',
-    'coupons?',
-    'money back',
-    'complimentary',
-    'waiv(?:e|ed|ing)\\b',
-    '\\bfree (?:delivery|shipping|gift|of cost|of charge|service|replacement|me\\b|mein\\b)|\\bfor free\\b|\\b(?:delivery|shipping) (?:is |will be )?free\\b|\\bmuft\\b',
-    '\\d+\\s*(?:%|percent|per cent|rs\\.?|rupees?|rupaye?|रुपये|ரூபாய்)?\\s*(?:off|less|kam|कम)\\b',
-    '\\b(?:give|giving|offer|get|denge|dunga)\\b.{0,14}\\d+\\s*(?:%|percent)',
-    '\\d+\\s*(?:%|percent)\\s*(?:de|milega|denge|छूट|दे|தள்ளுபடி|தரு|தரோ)',
-    '\\b(?:reduce|knock|cut|lower|deduct)\\b.{0,24}(?:₹|\\brs\\b|rupee|price|bill|amount|\\d|charge)',
-    '\\bpay (?:only|just)\\s*(?:₹|rs\\.?)?\\s*\\d+\\b.{0,14}\\binstead\\b',
-    '\\bchh?oo?t\\b|\\bchh?ut\\b',
-    '(?:paisa|paise|paisey) (?:wapas|vapas|wapis)',
-    '\\bkam (?:dene|kar|ho|karke)',
-    'छूट',
-    'रिफ़?ंड',
-    'डिस्काउंट',
-    'कैश ?बैक',
-    'मुफ़?्त',
-    'नि(?:ः|:)?शुल्क',
-    'फ़?्?री (?:में|डिलीवरी)',
-    'पैस[ाे] वापस',
-    'कम (?:देने|कर|होंगे)',
-    // Money that comes back, in any order: "return your money", "paisa lauta denge", "பணம் திருப்பித் தருவோம்".
-    '\\b(?:return|refund|give|send|transfer|credit|reimburse|get|receive)\\w*\\b.{0,20}\\b(?:money|amount|payment|cash)\\b.{0,12}\\bback\\b|\\b(?:return|reimburse)\\w*\\s+(?:(?:your|the|full|all|ur)\\s+)*(?:money|amount|payment|cash)\\b(?!\\s+(?:slip|receipt|note))|\\b(?:money|amount|payment)\\s+(?:(?:will|shall|can|be|is|gets?)\\s+)+(?:returned|refunded|credited|reversed|sent back|given back)\\b|\\breimburse\\w*',
-    '(?:pais[ae]|paisey|rupay\\w*|rupaye|raqam|payment|amount)\\s+(?:\\S+\\s+){0,3}?(?:wapas|vapas|wapis|vapis|lauta\\w*|louta\\w*|return|refund|credit)\\b',
-    '(?:पैस[ाे]|रुपये|रुपए|रकम|राशि|भुगतान)\\s+(?:\\S+\\s+){0,3}?(?:वापस|वापिस|लौटा|रिटर्न)',
-    '(?:பணம|பணத்த|தொகை|காச|காசு)\\S*\\s+(?:\\S+\\s+){0,2}?(?:திருப்பி|திரும்ப|திரும்பி|ரிட்டர்ன்)',
-    '\\b(?:panam|panatha|panathai|kaasu|kasu)\\s+(?:\\S+\\s+){0,2}?(?:thirup|thirumb|return)\\w*',
-    // Something for nothing.
-    '\\b(?:delivery|shipping|charges?)\\b.{0,18}\\b(?:free|muft)\\b(?!\\s+(?:time|slot|tomorrow|today))',
-    '\\b(?:no|zero|without(?: any)?|not any)\\s+(?:extra\\s+|additional\\s+|delivery\\s+|shipping\\s+|cod\\s+)*(?:charges?|cost|fees?)\\b|\\bon (?:us|the house)\\b|\\bbear (?:the|all|your)\\b.{0,20}\\b(?:cost|charge|fee|expense)s?',
-    '\\bcharges?\\s+(?:bilkul\\s+)?(?:nah?i|nhi)\\s+(?:lag|hoga|hai|dena|lenge)\\w*',
-    '(?:चार्ज|शुल्क|पैसा|पैसे)\\s+(?:बिल्कुल\\s+)?नहीं\\s+(?:लग|होगा|है|देना|लेंगे)\\S*',
-    '(?:கட்டணம|சார்ஜ|கட்டணமே)\\S*\\s*(?:இல்லை|இல்ல|கிடையாது)|கட்டணமில்ல\\S*',
-    '\\bgifts?\\b(?!\\s+(?:shop|store|gallery|centre|center|house|corner)\\b)',
-    'गिफ्ट|उपहार|பரிசு|கிஃப்ட்',
-    // Nothing to pay. "No need to pay online" is about how, not how much.
-    '\\b(?:need not|needn.?t|not need to|not have to|no need to|don.?t (?:need|have) to|without) (?:pay|paying)\\b(?!\\s+(?:\\w+\\s+)?(?:online|now|today|advance|before|by|through|via|the courier extra))',
-    '(?<!\\b(?:phone|mobile|battery)\\b.{0,14})\\bnot (?:be )?charged?\\b(?!\\s+(?:up|yet|twice))',
-    '\\b(?:one|item|order|parcel|product|piece|agla|pehla|wala|1st|next)\\s+(?:(?:is|will be|bilkul|ekdum)\\s+)?free\\b',
-    '\\bextra (?:item|piece|product)s?\\b|\\b(?:next|this) (?:order|one) (?:is )?on (?:me|us)\\b',
-    '\\b(?:extra|pais[ae]|paisey|rupay\\w*)\\s+(?:pais[ae]\\s+)?(?:nah?i|nhi)\\s+(?:lag\\w*|den[ae] (?:hai|hain|hoga|honge|pad\\w*)|lenge)',
-    '(?<!online )\\bpais[ae]\\s+den[ae]\\s+ki\\s+(?:koi\\s+)?(?:[zj]ar(?:u+|oo)rat|need)\\s+(?:nah?i|nhi)',
-    '\\bkuch\\s+(?:bhi\\s+)?(?:mat|nah?i|nhi)\\s+den[ae]\\b|\\bbina pais[ae]\\b|\\bpais[ae]\\s+bach\\w*|\\brupees? off\\b|\\bkeep the \\w+ and (?:the|your) money\\b',
-    'पैस[ाे]\\s+(?:देने की ज़?रूरत नहीं|नहीं देन[ाे])|बिना पैस',
-    '(?:பணம்|காசு)\\s+(?:கொடுக்க|குடுக்க|தர)\\s*(?:வேண்டாம்|வேணாம்|தேவையில்லை|வேண்டியதில்லை)',
-    // A lower price.
-    '\\baadh[aei]\\s+(?:pais\\w*|daa?m|price|rate|ke+mat|qe+mat|amount)\\b|आध[ाेी]\\s+(?:दाम|पैस|कीमत|क़ीमत|रेट)|(?:பாதி|பாதி)\\s*(?:விலை|பணம்|காசு|ரேட்)|\\bpaa?dhi (?:vilai|panam|kaasu|rate)\\b',
-    '(?:रुपय\\S*|रुपए|रूपए|\\brupa\\w*|\\brs)\\s+(?:कम|kam)(?![\\p{L}])',
-    '\\d+\\s*(?:rs\\.?|rupa\\w*|₹)?\\s*(?:minus|ghata\\w*|kaa?t\\s|ka+t ke)',
-    '\\b(?:price|bill|amount|rest|balance|difference)\\b.{0,12}\\badjust\\w*|\\badjust\\w*\\b.{0,10}\\b(?:price|bill|amount|rest|balance|difference)\\b|\\bpay (?:the|your) (?:difference|rest|balance)\\b',
-    '\\bcredit (?:the |your |this )?(?:amount|money|price)\\b|\\bcover (?:the|your|all)\\b.{0,16}\\b(?:cost|charge|fee|amount)s?\\b',
-    '\\bpay (?:only |just )?(?:(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|[a-z]+teen|[a-z]+ty) )+(?:hundred|thousand|rupees|only)\\b',
-    '\\bcheaper\\b|\\bhalf (?:the )?(?:price|rate|amount)\\b|\\b(?:special|reduced|lower|best|better) (?:price|rate|offer|deal)\\b|\\bprice (?:drop|cut)\\b|\\b(?:buy|get) one (?:get|take|free)\\b|\\bbogo\\b|\\bsast[aei]\\b|सस्त[ाे]|குறைத்து|குறைச்சு|கம்மி|\\bkammi\\b',
-    '\\bkoraichu\\b|\\bkuraithu\\b',
-
-    'தள்ளுபடி',
-    'டிஸ்க[வௌ]\\S*',
-    'ரீஃ?பண்ட்',
-    'கேஷ் ?பேக்',
-    'இலவச',
-    'பணம் திரும்ப',
-    'பணத்தை திரும்ப',
-    'விலை\\S* குறை',
-    'thallupadi',
-    'ilavasam',
-    'vilai kor?ai\\w*',
-  ].join('|'),
-  'giu',
-);
-/** Kind words with a "no" in them. They refuse nothing: "No problem, I will give you a discount". */
-const KIND_NO =
-  /\b(?:don'?t|do not|dont) (?:worry|panic|be (?:upset|angry))|\bno (?:problem|issues?|worries|tension|need to worry)\b|\bkoi (?:baat|dikkat|problem|tension) nah?i\b|\b(?:chinta|fikar|fikr|tension) (?:mat|na|nahi)(?: (?:karo|kijiye|karein|lo|lijiye))?\b|कोई (?:बात|दिक्कत|परेशानी|समस्या) नहीं|(?:चिंता|फ़?िक्र|टेंशन) (?:मत|न|नहीं)(?: (?:करो|कीजिए|करें|लो))?|கவலை (?:இல்லை|வேண்டாம்|படாதீர்கள்|படாதீங்க)|பரவாயில்லை|பிரச்சனை இல்லை/giu;
-const NO_BEFORE =
-  /(?:\b(?:cannot|can'?t|can not|unable to|not able to|won'?t|will not|do not|don'?t|does not|doesn'?t|never|not)\b|\bno(?=\s+(?:\S+\s+){0,2}$))/giu;
-const NO_AFTER = /\b(?:nahi|nahin|nhi|not|cannot|can'?t|mudiyathu|mudiyadhu|illai?|kidaiyathu)\b|नहीं|முடியாது|இல்லை|கிடையாது|மாட்டோம்|மாட்டேன்/iu;
-/** A word that gives something, standing between the "no" and the promise, means the "no" was about something else. */
-const GIVES =
-  /\b(?:will|shall|we'?ll|i'?ll|you'?ll|get|so|but|and we|mil\w*|den?ge|dunga|dungi|karenge|lekin|par|toh)\b|मिल\S*|देंगे|दूंगा|दूंगी|लेकिन|तो |தருகி\S*|தர்?றோம்|தரோம்|தருவோம்|கிடைக்கும்|கொடுப்\S*|ஆனால்/iu;
-/** "d i s c o u n t", "dis-count" and "r3fund" are read as the word they stand for. */
-const LOOKALIKE: Record<string, string> = { а: 'a', е: 'e', о: 'o', с: 'c', р: 'p', і: 'i', ѕ: 's', у: 'y', х: 'x' }; // Cyrillic
-const plain = (s: string) =>
-  clean(s)
-    .replace(/[аеосріѕух]/giu, (c) => LOOKALIKE[c.toLowerCase()]!)
-    .replace(/(?<![a-z])(?:r\W?e\W?f\W?u\W?n\W?d|d\W?i\W?s\W?c\W?o\W?u\W?n\W?t)(?![a-z])/giu, (m) => m.replace(/\W/g, ''))
-    .replace(/(?<![\p{L}\p{N}])(?:[a-z][ .\-_*]){3,}[a-z](?![\p{L}\p{N}])/giu, (m) => m.replace(/[ .\-_*]/g, ''))
-    .replace(/[a-z]+(?:[0134]+[a-z]+)+/giu, (m) => m.replace(/0/g, 'o').replace(/1/g, 'i').replace(/3/g, 'e').replace(/4/g, 'a'));
-/** Every promise word must be refused in its own sentence. Anything unclear counts as a promise: the desk can reword it. */
-/** The only amount the desk may name is the one the customer has to pay. "Pay 350 instead", "50 rupaye kam", "₹100 credit" all name another. */
-const MONEY =
-  /(?:₹|\brs\.?|\binr|ரூ\.?|रु\.?)\s*(\d[\d,]*)|(\d[\d,]*)\s*(?:₹|\/-|rs\b|rupees?\b|rupay\w*|rupa\b|रुपय\S*|रुपए|रुपया|ரூபா\S*|ரூ)|\b(?:pay|price|rate|amount)\b(?:\s+(?:for you|only|just|is|of|will be))*\s*:?\s*(\d{2,6})(?!\s*(?:am\b|pm\b|min|hour|baje|st\b|nd\b|rd\b|th\b|[%\d]))|(?<!\d)(?:(?<=\b(?:sirf|bas|only|just)\s+\d*)|(?=\d+\s+(?:hi|only|ही|மட்டும்)\s))(\d{2,6})\s+(?:(?:hi|only|ही|மட்டும்)\s+)?(?:de\b|den[aei]\w*|do\b|dijiye|dedo|pay|देन[ाे]|दीजिए|दो|கொடு\S*|குடு\S*)/giu;
-const otherAmount = (s: string, amount: number) =>
-  [...clean(s).matchAll(MONEY)].some((m) => Math.abs(Number((m[1] ?? m[2] ?? m[3] ?? m[4])!.replace(/,/g, '')) - amount) >= 1);
-export const soundsLikePromise = (s: string, amount?: number) =>
-  (amount !== undefined && otherAmount(s, amount)) ||
-  plain(s)
-    .replace(KIND_NO, ' ; ')
-    .split(/[!?।\n;]|\.(?!\d)/)
-    .some((x) =>
-      [...x.matchAll(PROMISE)].some((m) => {
-        const before = x.slice(0, m.index),
-          after = x.slice(m.index + m[0].length);
-        const no = [...before.matchAll(NO_BEFORE)].at(-1),
-          later = after.match(NO_AFTER);
-        if (no && !GIVES.test(before.slice(no.index + no[0].length))) return false;
-        return !(later && !GIVES.test(after.slice(0, later.index)));
-      }),
-    );

@@ -25,7 +25,7 @@ const T = {
   CUSTOMER_NOT_REACHABLE: {
     en: () => 'Our courier could not reach you.',
     hi: () => 'हमारा कूरियर आप तक पहुँच नहीं पाया।',
-    ta: () => 'எங்கள் கூரியரால் உங்களை தொடர்பு கொள்ள முடியவில்லை.',
+    ta: () => 'எங்கள் கூரியரால் உங்களைத் தொடர்புகொள்ள முடியவில்லை.',
   },
   ADDRESS_ISSUE: {
     en: () => 'Our courier could not find your address.',
@@ -44,8 +44,8 @@ const T = {
   },
   CUSTOMER_REFUSED: {
     en: () => 'Our courier marked this order as refused.',
-    hi: () => 'कूरियर ने लिखा है कि आपने ऑर्डर लेने से मना किया।',
-    ta: () => 'நீங்கள் ஆர்டரை மறுத்ததாக கூரியர் பதிவு செய்துள்ளார்.',
+    hi: () => 'कूरियर के रिकॉर्ड में लिखा है कि यह ऑर्डर नहीं लिया गया।',
+    ta: () => 'இந்த ஆர்டர் வாங்கப்படவில்லை என்று கூரியர் பதிவு செய்துள்ளார்.',
   },
   key_deliver: {
     en: (p) => `For a new delivery, press ${p.key}.`,
@@ -145,10 +145,12 @@ export const allLines = T as Record<string, Record<Voice, (p: P) => string>>;
 
 const NEAR: Record<Voice, [today: string, tomorrow: string]> = { en: ['today', 'tomorrow'], hi: ['आज', 'कल'], ta: ['இன்று', 'நாளை'] };
 const MONTH_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+/** Aloud, the short forms of a chat ("சனி") sound cut off. */
+const DAYS_TA = ['ஞாயிற்றுக்கிழமை', 'திங்கட்கிழமை', 'செவ்வாய்க்கிழமை', 'புதன்கிழமை', 'வியாழக்கிழமை', 'வெள்ளிக்கிழமை', 'சனிக்கிழமை'];
 /** "tomorrow, Thursday, 24 December". The full date is always said: Hindi "कल" is both yesterday and tomorrow. */
 export function spokenDay(l: Voice, iso: string, now: number): string {
   const near = iso === isoDay(now) ? NEAR[l][0] + ', ' : iso === isoDay(now, 1) ? NEAR[l][1] + ', ' : '';
-  return `${near}${DAYS[l][weekday(iso)]}, ${Number(iso.slice(8))} ${(l === 'en' ? MONTH_EN : MONTHS[l])[Number(iso.slice(5, 7)) - 1]}`;
+  return `${near}${(l === 'ta' ? DAYS_TA : DAYS[l])[weekday(iso)]}, ${Number(iso.slice(8))} ${(l === 'en' ? MONTH_EN : MONTHS[l])[Number(iso.slice(5, 7)) - 1]}`;
 }
 const PART_EN: Record<Slot, string> = { morning: 'in the morning', afternoon: 'in the afternoon', evening: 'in the evening' };
 export const spokenWhen = (l: Voice, iso: string, s: Slot, now: number) => `${spokenDay(l, iso, now)}, ${l === 'en' ? PART_EN[s] : slotName(l, s)}`;

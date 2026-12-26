@@ -104,7 +104,7 @@ test('human takeover silences the agent, and the desk cannot promise a discount'
   const r = await chat({}, 'hello');
   await w.engine.takeOver(r.id);
   assert.deepEqual(await w.send(r.id, 'tomorrow evening'), []);
-  const { soundsLikePromise } = await import('../src/agent/templates.ts');
+  const { soundsLikePromise } = await import('../src/agent/promises.ts');
   assert.ok(soundsLikePromise('We will give you 10% off'));
   assert.ok(soundsLikePromise('Refund mil jayega'));
   assert.ok(!soundsLikePromise('Sorry, we cannot offer a refund.'));
@@ -135,7 +135,8 @@ test('no reminders at night', async () => {
   w.t.now = t;
 });
 test('no template promises anything', async () => {
-  const { allTemplates, soundsLikePromise } = await import('../src/agent/templates.ts');
+  const { allTemplates } = await import('../src/agent/templates.ts');
+  const { soundsLikePromise } = await import('../src/agent/promises.ts');
   const p = new Proxy({}, { get: () => 'x' }) as Record<string, string>;
   for (const [k, row] of Object.entries(allTemplates))
     for (const l of ['en', 'hi', 'hinglish', 'ta'] as const) assert.ok(!soundsLikePromise(row[l](p)), `${k}/${l}`);

@@ -270,6 +270,22 @@ nav a[aria-current] {
 .foot .bad {
   color: #ffb4a8;
 }
+#paused {
+  background: var(--need-bg);
+  color: var(--need);
+  border-radius: 8px;
+  padding: 10px;
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+.stops ul {
+  margin: 0 0 6px;
+  padding-left: 18px;
+}
+.stops button {
+  margin-top: 8px;
+}
 
 #queue {
   display: grid;
@@ -286,15 +302,15 @@ nav a[aria-current] {
 }
 .views {
   display: grid;
-  grid-template-columns: repeat(4, auto);
-  padding: 10px 10px 0;
+  grid-template-columns: repeat(5, auto);
+  padding: 10px 8px 0;
   border-bottom: 1px solid var(--line);
 }
 .views button {
   border: 0;
   background: none;
   border-radius: 0;
-  padding: 6px 4px 9px;
+  padding: 6px 2px 9px;
   border-bottom: 2px solid transparent;
   color: var(--soft);
   font-size: 13px;
@@ -486,15 +502,24 @@ nav a[aria-current] {
 }
 .bar {
   display: flex;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   align-items: center;
   padding: 12px 18px;
   background: var(--panel);
   border-bottom: 1px solid var(--line);
 }
 .bar .grow {
-  flex: 1;
+  flex: 1 1 150px; /* with less room than this for the name, the buttons go to a second line */
   min-width: 0;
+}
+.bar .acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.bar .acts:empty {
+  display: none;
 }
 .bar h2 {
   overflow: hidden;
@@ -981,8 +1006,9 @@ dialog .row {
 }
 
 @media (max-width: 1180px) {
-  .bar {
-    flex-wrap: wrap;
+  .views button {
+    font-size: 12px;
+    letter-spacing: -0.01em;
   }
   .bar .grow {
     flex: 1 1 100%;
@@ -1071,7 +1097,6 @@ dialog .row {
     display: block;
   }
   .bar {
-    flex-wrap: wrap;
     padding: 10px 14px;
   }
   .bar .grow {

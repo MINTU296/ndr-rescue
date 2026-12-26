@@ -92,6 +92,7 @@ test('crash during STOP: the opt-out still reaches the TMS', async () => {
 test('an error in a turn goes to the desk instead of failing', async () => {
   const r = await chat({ reason_code: 'ADDRESS_ISSUE' });
   db.run(`UPDATE shipments SET ndr = json_remove(ndr, '$.address') WHERE awb = ?`, r.awb);
+  db.run(`UPDATE conversations SET state = json_remove(state, '$.seen') WHERE id = ?`, r.id);
   const out = await w.send(r.id, 'the pincode is 400021');
   assert.match(out.join(), /passing this to our team/);
   assert.equal(r.conv().status, 'needs_ops');

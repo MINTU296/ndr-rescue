@@ -57,7 +57,14 @@ const limiterFor = (keyHash: string) => {
 };
 export const hashKey = (k: string) => createHash('sha256').update(k).digest('hex').slice(0, 16);
 
-type Opts = { body?: unknown; idempotencyKey?: string; priority?: Priority; onRetry?: (n: number, why: string) => void };
+type Opts = {
+  body?: unknown;
+  idempotencyKey?: string;
+  priority?: Priority;
+  onRetry?: (n: number, why: string) => void;
+  /** Asked right before every try. False: do not send it any more. */
+  before?: () => boolean;
+};
 
 // Serviceability is the same for everyone, so one short-lived cache saves scarce requests.
 const pinCache = new Map<string, { at: number; v: { valid: boolean; serviceable: boolean } }>();
@@ -82,6 +89,7 @@ export class TmsClient {
     let last = new TmsError(0, 'NETWORK', 'no attempt made', true);
     for (let attempt = 1; attempt <= config.tmsMaxAttempts; attempt++) {
       await this.limiter.acquire(o.priority);
+      if (o.before && !o.before()) throw new TmsError(0, 'TAKEN_BACK', 'taken back before it was sent', true);
       let waitMs = Math.min(4000, 250 * 2 ** (attempt - 1)) * (0.5 + Math.random() / 2);
       try {
         const res = await fetch(this.base + path, {
@@ -115,7 +123,8 @@ export class TmsClient {
         }
       } catch (e) {
         if (e instanceof TmsError && !e.retryable) throw e;
-        if (!(e instanceof TmsError)) last = new TmsError(0, 'NETWORK', (e as Error).name, true);
+        if (!(e instanceof TmsError))
+          last = new TmsError(0, 'NETWORK', /timeout|abort/i.test((e as Error).name) ? 'timeout, no answer' : 'cannot be reached', true);
       }
       log.warn('tms_retry', { method, path: path.split('?')[0], attempt, code: last.code });
       if (attempt < config.tmsMaxAttempts) {
@@ -153,8 +162,8 @@ export class TmsClient {
     return v;
   }
 
-  write(awb: string, action: string, body: unknown, idempotencyKey: string, onRetry?: Opts['onRetry'], priority: Priority = 'write') {
-    return this.request<Shipment>('POST', `/v1/shipments/${encodeURIComponent(awb)}/${action}`, { body, idempotencyKey, onRetry, priority });
+  write(awb: string, action: string, body: unknown, idempotencyKey: string, o: Pick<Opts, 'priority' | 'onRetry' | 'before'> = {}) {
+    return this.request<Shipment>('POST', `/v1/shipments/${encodeURIComponent(awb)}/${action}`, { priority: 'write', ...o, body, idempotencyKey });
   }
 
   registerWebhook(url: string) {

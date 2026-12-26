@@ -230,7 +230,7 @@ test("the judges' lists: opt-outs, promises and private details", async () => {
     private: [string, string[]][];
   };
   const { understandRules } = await import('../src/nlu/rules.ts'),
-    { soundsLikePromise } = await import('../src/agent/templates.ts'),
+    { soundsLikePromise } = await import('../src/agent/promises.ts'),
     { maskForLlm } = await import('../src/nlu/mask.ts');
   const stops = (t: string) => {
     const f = understandRules(t, NOW).flags;

@@ -3,30 +3,36 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import { fileURLToPath } from 'node:url';
 import { BrandSchema, brandConfig, saveBrand } from '../brands.ts';
 import { config } from '../config.ts';
-import { addEvent, all, get, loadNdr, phoneHash, run, saveTenant, upsertShipment } from '../db.ts';
+import { addEvent, all, get, loadNdr, paused, phoneHash, run, saveTenant, setting, upsertShipment } from '../db.ts';
 import { chips } from '../agent/chips.ts';
 import {
+  addressOf,
   checkTms,
   clock,
+  closeChat,
+  type Conv,
   DeskError,
   fit,
   handleCustomer,
   loadConv,
+  markChecked,
   messagesOf,
   mustHave,
   opsMessage,
   opsOptOut,
   opsWrite,
   release,
+  saysStop,
   startConversation,
+  stopWrites,
   takeOver,
-  type Conv,
 } from '../agent/engine.ts';
-import { day, days, say, soundsLikePromise, when } from '../agent/templates.ts';
-import { clientFor, withLock, within } from '../agent/writeback.ts';
+import { moneyTalk } from '../agent/promises.ts';
+import { day, days, say, when } from '../agent/templates.ts';
+import { clientFor, waiting, within, withLock } from '../agent/writeback.ts';
 import { log } from '../log.ts';
 import { checkDate, isoDay, openDays } from '../nlu/when.ts';
-import { contact, isQuiet, onWebhook, outreachOn, pilot, setOutreach, webhookSecret } from '../orchestrator.ts';
+import { contact, isQuiet, onWebhook, outreachOn, pilot, setOutreach, setPaused, webhookSecret } from '../orchestrator.ts';
 import { TmsClient, TmsError, type Ndr, type Slot } from '../tms/client.ts';
 import { callInfo, callsOff, endCall, onTurn, startCall } from '../voice/calls.ts';
 import { hold } from '../voice/script.ts';
@@ -41,6 +47,13 @@ const eq = (a: string, b: string) => {
   return timingSafeEqual(x, y);
 };
 const maskPhone = (p: string) => p.replace(/\d(?=\d{4})/g, '•');
+/** Whoever has one of these addresses can read the chat or call the webhook, so the logs do not get it. */
+const SECRET_PATHS = /^(\/c|\/api\/chat|\/webhooks\/tms|\/webhooks\/voice)\/.*/;
+/** A person at the desk waits for the TMS no longer than a customer does. */
+const soon = <T>(p: Promise<T>) =>
+  within(config.replyCapSec * 1000, p).catch((e) => {
+    throw e instanceof TmsError || e instanceof DeskError ? e : new TmsError(0, 'SLOW', 'took too long', true);
+  });
 
 export function createApp() {
   const app = express();
@@ -63,6 +76,8 @@ export function createApp() {
 
   // ---------- Automated test hooks (EVAL_HOOKS=1) ----------
   if (config.evalHooks) {
+    /** The last message each test customer has been given. What came in between two calls (a late "your delivery is booked") goes with the next answer. */
+    const shown = new Map<string, number>();
     app.post('/api/eval/conversations', async (q, r) => {
       const awb = str(q.body?.awb).trim(),
         key = str(q.body?.tms_api_key).trim();
@@ -84,19 +99,24 @@ export function createApp() {
         return startConversation(tms.keyHash, ndr, 'eval', await tms.getShipment(awb));
       });
       if (!conv) return void r.status(404).json({ error: 'no NDR for this awb' });
-      r.json({
-        conversation_id: conv.id,
-        messages: messagesOf(conv.id)
-          .filter((m) => m.role === 'agent')
-          .map((m) => ({ text: m.text })),
-      });
+      const messages = messagesOf(conv.id);
+      shown.set(conv.id, messages.at(-1)?.id ?? 0);
+      r.json({ conversation_id: conv.id, messages: messages.filter((m) => m.role === 'agent').map((m) => ({ text: m.text })) });
     });
     app.post('/api/eval/conversations/:id/messages', async (q, r) => {
       const c = loadConv(q.params.id);
       if (!c || c.channel !== 'eval') return void r.status(404).json({ error: 'no such conversation' });
       const text = str(q.body?.text);
       if (!text.trim()) return void r.status(400).json({ error: 'text is required' });
-      r.json({ messages: (await handleCustomer(c.id, text)).map((t) => ({ text: t })) });
+      const replies = await handleCustomer(c.id, text),
+        messages = messagesOf(c.id),
+        from = shown.get(c.id);
+      shown.set(c.id, messages.at(-1)!.id);
+      r.json({
+        messages: (from === undefined ? replies : messages.filter((m) => m.id > from && m.role !== 'customer').map((m) => m.text)).map((t) => ({
+          text: t,
+        })),
+      });
     });
   }
 
@@ -144,7 +164,8 @@ export function createApp() {
     if (!c) return;
     const now = Date.now(),
       h = (chatHits.get(c.id) ?? []).filter((t) => now - t < 60_000);
-    if (h.length >= 20) return void r.status(429).json({ error: 'Too many messages. Please wait a minute.' });
+    if (h.length >= 20 && (c.status === 'opted_out' || !saysStop(str(q.body?.text))))
+      return void r.status(429).json({ error: 'Too many messages. Please wait a minute.' });
     if (chatHits.size > 5000) for (const [k, t] of chatHits) if (now - t.at(-1)! > 60_000) chatHits.delete(k);
     chatHits.set(c.id, [...h, now]);
     const text = str(q.body?.text).trim();
@@ -262,6 +283,7 @@ export function createApp() {
       pilot: {
         on: Boolean(pilot.tenant),
         auto: outreachOn(),
+        paused: setting('paused') || null, // who paused the agent
         last_sync: pilot.lastSync,
         error: pilot.lastError,
         total: pilot.total,
@@ -278,10 +300,18 @@ export function createApp() {
     r.json({ ok: true });
   });
 
-  // The work queue. "desk" is what a person must handle, longest wait first.
+  /** Stop now: the agent answers nobody, writes nothing and calls nobody until it is turned on again. */
+  ops.post('/pause', (q, r) => {
+    if (typeof q.body?.on !== 'boolean') return void r.status(400).json({ error: 'Say on or off.' });
+    setPaused(q.body.on, who(r));
+    r.json({ ok: true });
+  });
+
+  // The work queue. "desk" is what a person must handle, longest wait first. "check" is what the agent has booked and nobody has looked at.
   const VIEWS: Record<string, string> = {
     desk: "c.status IN ('needs_ops','human')",
     agent: "c.status IN ('active','waiting_tms')",
+    check: "c.outcome IN ('reattempt','rto') AND c.status IN ('resolved','opted_out') AND c.checked_at IS NULL",
     done: "c.status IN ('resolved','closed','opted_out')",
   };
   /** A customer who calls the desk gives a phone number, or its last digits. */
@@ -316,6 +346,10 @@ export function createApp() {
   const HANDED =
     "COALESCE((SELECT MAX(e.at) FROM events e WHERE e.tenant = c.tenant AND e.awb = c.awb AND e.conv = c.id AND e.type = 'handed_to_ops'), 0)";
   const REPLIED = "(SELECT MAX(m.id) FROM messages m WHERE m.conv = c.id AND m.role = 'ops')";
+  const OTHER_CITY = "EXISTS (SELECT 1 FROM events e WHERE e.tenant = c.tenant AND e.awb = c.awb AND e.conv = c.id AND e.type = 'other_city')";
+  const BOOKED = "json_extract(c.state, '$.booked.date')";
+  /** Longest wait first for the desk. To check: a new city first, because the parcel is in the old one, then the next delivery day. */
+  const ORDER: Record<string, string> = { desk: 'since IS NULL, since', check: `other_city DESC, ${BOOKED} IS NULL, ${BOOKED}` };
   const SINCE = `CASE WHEN (SELECT at FROM messages m WHERE m.id = ${REPLIED}) >= ${HANDED} THEN (SELECT MIN(m.at) FROM messages m WHERE m.conv = c.id AND m.role = 'customer' AND m.id > ${REPLIED}) ELSE COALESCE(NULLIF(${HANDED}, 0), c.updated_at) END`;
   ops.get('/conversations', (q, r) => {
     const [W, p] = search(q, who(r)),
@@ -323,7 +357,7 @@ export function createApp() {
       view = VIEWS[v] ?? '1=1';
     const counts = get(
       `SELECT COUNT(*) AS every, ${Object.entries(VIEWS)
-        .map(([k, x]) => `COALESCE(SUM(${x}),0) AS ${k}`)
+        .map(([k, x]) => `COALESCE(SUM(${x}),0) AS "${k}"`)
         .join(', ')} ${FROM} WHERE ${W}`,
       ...p,
     );
@@ -331,10 +365,10 @@ export function createApp() {
     r.json({
       counts,
       rows: all(
-        `SELECT c.id, c.desk, c.awb, c.brand, c.reason, c.status, c.lang, c.channel, c.outcome, c.needs_ops, c.updated_at, s.customer_name, ${SINCE} AS since,
+        `SELECT c.id, c.desk, c.awb, c.brand, c.reason, c.status, c.lang, c.channel, c.outcome, c.needs_ops, c.updated_at, s.customer_name, ${SINCE} AS since,${v === 'check' ? ` ${BOOKED} AS booked_date, json_extract(c.state, '$.booked.slot') AS booked_slot, ${OTHER_CITY} AS other_city,` : ''}
       (SELECT text FROM messages m WHERE m.conv = c.id AND m.role = 'customer' AND m.at >= ${SINCE} ORDER BY m.id DESC LIMIT 1) AS new_text,
       (SELECT text FROM messages m WHERE m.conv = c.id ORDER BY m.id DESC LIMIT 1) AS last_text, (SELECT role FROM messages m WHERE m.conv = c.id ORDER BY m.id DESC LIMIT 1) AS last_role
-      ${FROM} WHERE ${W} AND ${view} ORDER BY ${v === 'desk' ? 'since IS NULL, since' : 'c.updated_at DESC'}, c.rowid LIMIT ${limit}`,
+      ${FROM} WHERE ${W} AND ${view} ORDER BY ${ORDER[v] ?? 'c.updated_at DESC'}, c.rowid LIMIT ${limit}`,
         ...p,
       ),
     });
@@ -412,11 +446,12 @@ export function createApp() {
     });
   });
   ops.post('/contact/:awb', async (q, r) => {
+    if (paused()) return void r.status(409).json({ error: 'The agent is paused. Turn it on first.' });
     if (isQuiet(clock.now()) && q.body?.force !== true)
       return void r
         .status(409)
         .json({ code: 'QUIET', error: `It is between ${config.quietStart}:00 and ${config.quietEnd}:00, when we do not message customers.` });
-    const c = await contact(pilot.tenant, str(q.params.awb));
+    const c = await contact(pilot.tenant, str(q.params.awb), 'customer');
     if (!c) return void r.status(409).json({ error: 'Not contacted: opted out, already booked, or already in a chat.' });
     r.json({ id: c.id });
   });
@@ -452,8 +487,6 @@ export function createApp() {
     if (!c) return;
     const n: Ndr = loadNdr(c.tenant, c.awb)!,
       d = c.st.draft;
-    // The failure report keeps the old address, so show the correction this chat saved.
-    const fixed = get(`SELECT body FROM writes WHERE conv = ? AND action = 'address' AND status = 'done' ORDER BY id DESC LIMIT 1`, c.id);
     r.json({
       id: c.id,
       awb: c.awb,
@@ -470,6 +503,14 @@ export function createApp() {
       returning: c.st.rtoDone,
       address_done: c.st.addressDone,
       prepaid_done: c.st.prepaidDone,
+      to_check: Boolean(get(`SELECT 1 AS x FROM conversations c WHERE c.id = ? AND ${VIEWS.check}`, c.id)),
+      waiting: waiting(c.tenant, c.awb).map((w) => ({
+        action: w.action,
+        date: w.body.date,
+        slot: w.body.slot,
+        line1: w.body.line1,
+        pincode: w.body.pincode,
+      })),
       draft: {
         date: d.date,
         slot: d.slot,
@@ -481,7 +522,7 @@ export function createApp() {
         call_first: d.callFirst,
       },
       customer: { name: n.customer.name, phone: maskPhone(n.customer.phone) },
-      address: fixed ? { city: n.address.city, ...JSON.parse(fixed.body) } : n.address,
+      address: addressOf(c, n), // not the failure report's, which keeps the old one
       amount: n.cod_amount,
       items: n.items,
       remark: n.courier_remark,
@@ -500,7 +541,7 @@ export function createApp() {
       tenant = str(q.query.chat) ? (loadConv(str(q.query.chat))?.tenant ?? '') : pilot.tenant,
       n = loadNdr(tenant, awb);
     if (!n) return void r.status(404).json({ error: 'Not found' });
-    const s = await clientFor(tenant).getShipment(awb);
+    const s = await soon(clientFor(tenant).getShipment(awb));
     r.json({ awb, name: n.customer.name, status: s.status, next_attempt: s.next_attempt, tms: s.timeline ?? [], ours: eventsOf(tenant, awb) });
   });
   /** The desk needs the number to call. Each look is written to the timeline. */
@@ -522,7 +563,7 @@ export function createApp() {
   });
   ops.get('/conversations/:id/tms', async (q, r) => {
     const c = conv(q, r);
-    if (c) r.json(await checkTms(c.id));
+    if (c) r.json(await soon(checkTms(c.id)));
   });
   ops.post('/conversations/:id/takeover', async (q, r) => {
     const c = conv(q, r);
@@ -542,13 +583,28 @@ export function createApp() {
     const text = str(q.body?.text).trim().slice(0, 2000);
     if (!text) return void r.status(400).json({ error: 'Write a message first.' });
     const due = Number(loadNdr(c.tenant, c.awb)!.cod_amount) || 0;
-    if (soundsLikePromise(text, due))
+    const ready = canned(c).some((x) => x.text === text),
+      money = ready ? 'ok' : moneyTalk(text, due);
+    if (money === 'promise')
       return void r
         .status(422)
         .json({ error: `Not sent. We cannot promise refunds, discounts or free delivery.${due ? ` The only amount you can name is ₹${due}.` : ''}` });
-    await opsMessage(c.id, text, who(r));
+    if (money === 'unclear' && q.body?.sure !== true)
+      return void r.status(409).json({
+        code: 'MONEY',
+        error:
+          'This is about money. We may not promise a refund, a discount, free delivery or anything else, not even as a hint. Your name stays with this message.',
+      });
+    await opsMessage(c.id, text, who(r), money === 'unclear');
     r.json({ ok: true });
   });
+  for (const [path, step] of Object.entries({ close: closeChat, stop: stopWrites, checked: markChecked }))
+    ops.post(`/conversations/:id/${path}`, async (q, r) => {
+      const c = conv(q, r);
+      if (!c) return;
+      await step(c.id, who(r));
+      r.json({ ok: true });
+    });
   ops.post('/conversations/:id/action', async (q, r) => {
     const c = conv(q, r);
     if (!c) return;
@@ -570,7 +626,7 @@ export function createApp() {
           string,
         ];
         if (line1.length < 5 || !city) return bad('Enter the house number and street, and the city.');
-        const pin = await clientFor(c.tenant).checkPincode(pincode);
+        const pin = await soon(clientFor(c.tenant).checkPincode(pincode));
         if (!pin.serviceable) return bad(pin.valid ? `We do not deliver to ${pincode}.` : 'Enter a valid 6-digit pincode.');
         return void r.json(await opsWrite(c.id, 'address', { line1, landmark, city, pincode }, who(r)));
       }
@@ -602,7 +658,8 @@ export function createApp() {
   app.use((e: any, q: Request, r: Response, _n: NextFunction) => {
     if (r.headersSent) return;
     if (e?.type === 'entity.parse.failed') return void r.status(400).json({ error: 'invalid JSON' });
-    log.error('request_failed', { path: q.path.replace(/\/c\/.*/, '/c/…'), why: e?.message });
+    if (e?.type === 'entity.too.large') return void r.status(413).json({ error: 'That message is too long.' });
+    log.error('request_failed', { path: q.path.replace(SECRET_PATHS, '$1/…'), why: e?.message });
     if (e instanceof TmsError)
       return void r
         .status(e.status === 401 ? 401 : 503)

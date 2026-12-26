@@ -60,8 +60,12 @@ const addColumn = (table: string, col: string, def: string) => {
 addColumn('messages', 'handled', 'INTEGER NOT NULL DEFAULT 1'); // 0 = a customer message the agent has not answered yet
 addColumn('messages', 'who', 'TEXT'); // which person at the desk wrote it; customers never see this
 addColumn('conversations', 'desk', 'TEXT'); // the person at the desk who has this chat
+addColumn('conversations', 'checked_at', 'INTEGER'); // when a person last looked at what is booked now; NULL = nobody has
+addColumn('writes', 'desk', 'INTEGER NOT NULL DEFAULT 0'); // 1 = a person at the desk decided this, not the customer in the chat
 addColumn('writes', 'over', 'TEXT'); // the booking in the TMS that the desk has agreed to replace
 addColumn('writes', 'result', 'TEXT');
+addColumn('writes', 'sent_at', 'INTEGER'); // when it last left this server; NULL = it never did
+addColumn('writes', 'held_at', 'INTEGER'); // when the customer took it back, before the TMS had confirmed it
 if (addColumn('writes', 'told', 'INTEGER NOT NULL DEFAULT 1')) db.exec(`UPDATE writes SET told = 0 WHERE status = 'pending'`); // 0 = the conversation does not know the result yet
 db.exec(
   `CREATE INDEX IF NOT EXISTS msg_open ON messages(id) WHERE handled = 0; CREATE INDEX IF NOT EXISTS wr_open ON writes(id) WHERE told = 0 OR status = 'pending';`,
@@ -173,6 +177,9 @@ export const loadNdr = (tenant: string, awb: string): Ndr | null => {
 export const setting = (key: string) => get<{ value: string }>('SELECT value FROM settings WHERE key = ?', key)?.value;
 export const saveSetting = (key: string, value: string) =>
   run('INSERT INTO settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, value);
+
+/** The agent's off switch: it answers nobody and saves nothing until somebody turns it on again. STOP still works. */
+export const paused = () => Boolean(setting('paused'));
 
 export const isSuppressed = (tenant: string, hash: string) =>
   Boolean(get('SELECT 1 AS x FROM opt_outs WHERE tenant = ? AND phone_hash = ?', tenant, hash));

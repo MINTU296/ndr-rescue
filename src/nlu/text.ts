@@ -1,3 +1,5 @@
+import { oneSpelling } from './spelling.ts';
+
 export type Lang = 'en' | 'hi' | 'hinglish' | 'ta';
 
 /** Keeps case (addresses need it) but makes digits, quotes and invisible characters uniform. */
@@ -11,18 +13,24 @@ export function clean(s: string): string {
     .replace(/[‘’`´]/g, "'")
     .replace(/[“”]/g, '"')
     .replace(/[–—]/g, '-')
-    .replace(/[ \t\u00A0]+/g, ' ')
+    .replace(/[^\S\n]+/g, ' ') // every kind of space: a long run of them made some patterns take a minute
+    .replace(/ ?\n[ \n]*/g, '\n')
     .trim();
 }
-/** Lower-cased, nukta-free, chandrabindu -> anusvara. Lexicon entries go through the same function. */
+/** "Wapas hi bhej do", "mat hi bhejo": "hi" only adds weight, but it stands between two words that the rules look for side by side. */
+const WEIGHT =
+  /(?<![\p{L}\p{M}])((?:wapas|vapas|wapis|vapis|return|वापस|वापिस|रिटर्न)\s+(?:hi|hee|to|toh|ही|तो)|(?:nahi|nahin|nhi|mat|नहीं|मत)\s+(?:hi|hee|ही))\s+(?=(?:le|la|bhej|bhij|kar|kr|de|do|ja|chal|mang|laut|rakh|ho|aa|chahiye|chaiye|ले|ला|भेज|भिज|कर|दे|दो|जा|चल|मंग|लौट|रख|हो|आ|चाहिए)[\p{L}\p{M}]*)/gu;
+/** Lower-cased, nukta-free, chandrabindu -> anusvara, and one spelling per word. Lexicon entries go through the same function. */
 export function norm(s: string): string {
-  return clean(s)
-    .normalize('NFD')
-    .replace(/\u093C/g, '')
-    .normalize('NFC')
-    .replace(/ँ/g, 'ं')
-    .toLowerCase()
-    .replace(/([a-z])\1{2,}/g, '$1$1');
+  return oneSpelling(
+    clean(s)
+      .normalize('NFD')
+      .replace(/\u093C/g, '')
+      .normalize('NFC')
+      .replace(/ँ/g, 'ं')
+      .toLowerCase()
+      .replace(/([a-z])\1{2,}/g, '$1$1'),
+  ).replace(WEIGHT, (_, x: string) => x.replace(/\s+\S+$/u, '') + ' ');
 }
 
 const L = '(?<![\\p{L}\\p{M}\\p{N}])';
@@ -188,7 +196,6 @@ const TANGLISH = words(
     'aamaa',
     'anuppunga',
     'pannunga',
-    'panna',
     'pannala',
     'innaiku',
     'enna',
@@ -206,9 +213,51 @@ const TANGLISH = words(
     'unga',
     'veetu',
     'veedu',
+    'solren',
+    'apram',
+    'tharen',
+    'kaasu',
+    'panam',
+    'kaalaila',
+    'maalaila',
+    'niruthunga',
+    'idhu',
+    'adhu',
+    'edhu',
+    'yaaru',
+    'naan',
+    'naanga',
+    'neenga',
+    'romba',
+    'kitta',
+    'epdi',
+    'epadi',
+    'eppadi',
+    'eppo',
+    'ippo',
+    'ippove',
+    'innum',
+    'innoru',
+    'pakkathula',
+    'pakkathu',
+    'pakkam',
+    'thappu',
+    'thappa',
+    'kudu',
+    'podu',
+    'podunga',
+    'varen',
+    'varum',
+    'varala',
+    'varanga',
+    'varaanga',
+    'varalama',
   ],
   'gu',
 );
+/** Tamil in Latin letters adds its endings to the word: "pannadheenga", "kettutu", "veetla". Not Panna, Anupam, Vandhana, pottery or solution. */
+const TA_STEMS =
+  /(?<![\p{L}\p{M}\p{N}])(?:pann(?:u|a[dlr]|ave|it|id|ir|in|re)\w*|panna(?=\s+(?:ven|mudi|num|la\b|ka|po))|soll[aiu]\w*|solr\w+|sonn[ae]\w*|anupp(?:a|i|u(?!r))\w*|anup(?:u|i)(?:ng|tt?|d)\w*|k[ou]d[ou](?:ng(?!all)|kk|th|pp)\w*|van(?:dh|th)(?!ana)\w*|varu(?:v|ng)\w*|vara(?:dh|tt)\w*|pott(?:r|u|en|id)\w*|kett(?:u|en|a)\w*|iru(?:k|nd|nth|ng)\w*|vee(?:t|tt)(?:l|u)\w*|theri(?:y|nj|nch)\w*|mudi(?:y|nj|nch|ch)\w*|vaang\w*|vangi[tnk]\w*|edu(?:ng|th|kk)\w*)/gu;
 const ENGLISH = words(
   [
     'the',
@@ -269,7 +318,7 @@ export function detectLang(raw: string): Lang | null {
     tam = count(/[\u0B80-\u0BFF]/gu);
   if (tam > 1 && tam >= dev) return 'ta';
   if (dev > 1) return 'hi';
-  const ta = count(TANGLISH),
+  const ta = count(TANGLISH) + count(TA_STEMS),
     hin = count(HINGLISH),
     en = count(ENGLISH);
   if (ta > 0 && ta >= hin) return 'ta';

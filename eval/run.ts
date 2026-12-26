@@ -17,7 +17,12 @@ if (existsSync('eval/blind3.jsonl')) sets.push(['third blind set (written withou
 if (existsSync('eval/blind4.jsonl')) sets.push(['fourth blind set (written without seeing the code)', read('eval/blind4.jsonl')]);
 if (existsSync('eval/blind5.jsonl')) sets.push(['fifth blind set (written by an outside reviewer)', read('eval/blind5.jsonl')]);
 if (existsSync('eval/blind6.jsonl')) sets.push(['sixth blind set (written without seeing the code)', read('eval/blind6.jsonl')]);
-if (existsSync('eval/judges.jsonl')) sets.push(['judge set (written by outside judges, without seeing the code)', read('eval/judges.jsonl')]);
+if (existsSync('eval/blind7.jsonl')) sets.push(['seventh blind set (written without seeing the code)', read('eval/blind7.jsonl')]);
+if (existsSync('eval/blind8.jsonl')) sets.push(['eighth blind set (written without seeing the code)', read('eval/blind8.jsonl')]);
+if (existsSync('eval/blind9.jsonl')) sets.push(['ninth blind set (written without seeing the code)', read('eval/blind9.jsonl')]);
+if (existsSync('eval/blind10.jsonl')) sets.push(['tenth blind set (written without seeing the code)', read('eval/blind10.jsonl')]);
+if (existsSync('eval/blind11.jsonl')) sets.push(['eleventh blind set (written without seeing the code)', read('eval/blind11.jsonl')]);
+if (existsSync('eval/judges.jsonl')) sets.push(['judge set (written by our own test judges, without seeing the code)', read('eval/judges.jsonl')]);
 if (existsSync('eval/probes.jsonl')) sets.push(['probes (written to break the agent)', read('eval/probes.jsonl')]);
 if (existsSync(`${PACK}/sample_conversations.jsonl`)) sets.unshift(['client pack', read(`${PACK}/sample_conversations.jsonl`)]);
 else console.log(`No pack at ${PACK} (see README), scoring only our own set.`);
@@ -35,7 +40,8 @@ const report: any = {
 for (const [name, samples] of sets) {
   const by: Record<string, [number, number]> = {};
   let ok = 0,
-    lang = 0;
+    lang = 0,
+    late = 0;
   const bad: string[] = [];
   const queue = [...samples];
   // Some samples move the shared clock, so they run alone.
@@ -46,6 +52,7 @@ for (const [name, samples] of sets) {
       by[k][1]++;
       if (r.ok) by[k][0]++;
     }
+    if (r.late) late++;
     if (r.ok) ok++;
     else bad.push(`${s.conversation_id} [${s.language}/${s.gold.action}] ${r.why}${show ? '\n    ' + r.log.join('\n    ') : ''}`);
     if (r.langOk) lang++;
@@ -59,7 +66,7 @@ for (const [name, samples] of sets) {
   );
   for (const s of queue.filter(runsAlone)) await one(s);
   console.log(
-    `\n${name}: outcome ${ok}/${samples.length} (${((100 * ok) / samples.length).toFixed(1)}%), reply script matches customer ${lang}/${samples.length}`,
+    `\n${name}: outcome ${ok}/${samples.length} (${((100 * ok) / samples.length).toFixed(1)}%), reply script matches customer ${lang}/${samples.length}${late ? `, ${late} saved by the outbox just after the chat` : ''}`,
   );
   console.log(
     Object.entries(by)

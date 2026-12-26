@@ -1,5 +1,7 @@
+import { clock } from '../clock.ts';
 import { all, get } from '../db.ts';
 import { config } from '../config.ts';
+import { quietUntil } from '../orchestrator.ts';
 
 /** Which chats a number is about. Test-hook chats are always left out. */
 export type Scope = { since?: number; brand?: string };
@@ -31,6 +33,8 @@ const COUNTS = [
 /** Of a sorted list. */
 export const median = (x: number[]) => (x.length ? (x[Math.floor((x.length - 1) / 2)]! + x[Math.floor(x.length / 2)]!) / 2 : null);
 export const CONTACT_TARGET_MIN = 30;
+/** When the first message is due. We do not write at night, so after a failure at 23:00 the 30 minutes start at 9:00. */
+const dueAt = (failed: number) => quietUntil(failed) + CONTACT_TARGET_MIN * 60_000;
 
 /** "Rescued" = a new delivery is booked in the TMS, not yet delivered. */
 export function metrics(scope: Scope = {}, tenant = '') {
@@ -73,17 +77,18 @@ export function report(scope: Scope, tenant: string) {
   const [W, p] = where(scope);
   const J = 'FROM conversations c JOIN shipments s ON s.tenant = c.tenant AND s.awb = c.awb';
   // A later failed attempt moves attempted_at past our first message; those pairs say nothing about speed.
-  const speed = all(`SELECT (c.contacted_at - unixepoch(s.attempted_at) * 1000) / 60000.0 AS m ${J} WHERE ${W} AND m >= 0 ORDER BY m`, ...p).map(
-    (x) => x.m as number,
+  const first = all(
+    `SELECT unixepoch(s.attempted_at) * 1000 AS failed, c.contacted_at AS at ${J} WHERE ${W} AND c.contacted_at >= unixepoch(s.attempted_at) * 1000 ORDER BY at - failed`,
+    ...p,
   );
   // Still not contacted and already past the target: late, whatever happens next. Leaving them out would flatter the number.
-  const late = get(
-    `SELECT COUNT(*) AS n FROM shipments s WHERE s.tenant = ? AND s.outreach = 'pending' AND unixepoch(s.attempted_at) * 1000 < ?${scope.since ? ' AND unixepoch(s.attempted_at) * 1000 >= ?' : ''}${scope.brand ? ' AND s.brand = ?' : ''}`,
+  const late = all(
+    `SELECT unixepoch(s.attempted_at) * 1000 AS failed FROM shipments s WHERE s.tenant = ? AND s.outreach = 'pending' AND unixepoch(s.attempted_at) * 1000 < ?${scope.since ? ' AND unixepoch(s.attempted_at) * 1000 >= ?' : ''}${scope.brand ? ' AND s.brand = ?' : ''}`,
     tenant,
-    Date.now() - CONTACT_TARGET_MIN * 60_000,
+    clock.now() - CONTACT_TARGET_MIN * 60_000,
     ...(scope.since ? [scope.since] : []),
     ...(scope.brand ? [scope.brand] : []),
-  )!.n as number;
+  ).filter((x) => dueAt(x.failed) < clock.now()).length;
   const whole = all(
     `SELECT (c.resolved_at - unixepoch(s.attempted_at) * 1000) / 60000.0 AS m ${J} WHERE ${W} AND c.resolved_at IS NOT NULL AND c.outcome IN ('reattempt','rto') AND m >= 0 ORDER BY m`,
     ...p,
@@ -93,9 +98,9 @@ export function report(scope: Scope, tenant: string) {
   const m = metrics(scope, tenant);
   return {
     ...m,
-    contact_median_minutes: median(speed),
+    contact_median_minutes: median(first.map((x) => (x.at - x.failed) / 60_000)),
     since_failure_median_minutes: median(whole),
-    contacted_in_time_pct: speed.length + late ? (100 * speed.filter((x) => x <= CONTACT_TARGET_MIN).length) / (speed.length + late) : null,
+    contacted_in_time_pct: first.length + late ? (100 * first.filter((x) => x.at <= dueAt(x.failed)).length) / (first.length + late) : null,
     late_not_contacted: late,
     freight_inr: m.rescued * config.rtoCostInr,
     rto_cost_inr: config.rtoCostInr,

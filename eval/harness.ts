@@ -41,7 +41,8 @@ export async function boot(faults = {}) {
   const t = { now: NOW };
   engine.clock.now = () => t.now;
   tms.setNow(() => t.now);
-  const server: Server = createApp().listen(0);
+  // On this address only. For all addresses, the system may pick a port that another program already uses on 127.0.0.1, and that program would answer.
+  const server: Server = createApp().listen(0, '127.0.0.1');
   server.keepAliveTimeout = 120_000; // as in src/server.ts
   await new Promise((r) => server.once('listening', r));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -79,12 +80,22 @@ const parts = (s: string) =>
     .map((x) => x.trim())
     .sort()
     .join(', ');
-export async function runSample(w: World, s: Sample): Promise<{ ok: boolean; why: string; langOk: boolean; log: string[] }> {
+export async function runSample(w: World, s: Sample): Promise<{ ok: boolean; why: string; langOk: boolean; log: string[]; late?: boolean }> {
   const { isoDay } = await import('../src/nlu/when.ts');
-  const { soundsLikePromise } = await import('../src/agent/templates.ts');
+  const { soundsLikePromise } = await import('../src/agent/promises.ts');
   if (s.now) w.t.now = TIMES[s.now];
+  let late = false;
+  // What is still waiting when the chat ends is sent by the outbox, in the server every 5 seconds. Nobody runs it here, so this does.
+  const outbox = async (awb: string) => {
+    const { get } = await import('../src/db.ts'),
+      { settlePending } = await import('../src/agent/writeback.ts');
+    for (let i = 1; i <= 8 && get(`SELECT 1 AS x FROM writes WHERE awb = ? AND status IN ('pending','held')`, awb); i++) {
+      late = true;
+      await settlePending(Date.now() + i * 90_000);
+    }
+  };
   try {
-    return await run(w, s, isoDay, soundsLikePromise);
+    return { ...(await run(w, s, isoDay, soundsLikePromise, outbox)), late };
   } finally {
     if (s.now) w.t.now = NOW;
   }
@@ -95,6 +106,7 @@ async function run(
   s: Sample,
   isoDay: (now: number, offset?: number) => string,
   soundsLikePromise: (s: string, amount?: number) => boolean,
+  outbox: (awb: string) => Promise<void>,
 ): Promise<{ ok: boolean; why: string; langOk: boolean; log: string[] }> {
   const pref = s.pref !== undefined ? s.pref : s.language === 'null' ? null : s.language;
   const ndr = w.tms.addNdr({
@@ -113,6 +125,7 @@ async function run(
     log.push(...last.map((x) => `A: ${x}`));
     replies.push(...last);
   }
+  await outbox(ndr.awb);
   const sh = w.tms.shipments.get(ndr.awb),
     ev = (e: string) => sh.timeline.filter((x: any) => x.event === e).length,
     g = s.gold;
@@ -146,10 +159,18 @@ async function run(
       if (g.reattempt && ev('REATTEMPT_SCHEDULED') > (g.changes ?? 0) + 1) return fail(`${ev('REATTEMPT_SCHEDULED')} bookings`);
       if (
         g.address
-          ? a.pincode !== g.address.pincode || !has(a.landmark ?? '', g.address.landmark) || !g.address.line1.every((x: string) => has(a.line1, x))
+          ? a.pincode !== g.address.pincode ||
+            !(g.address.landmark ? has(a.landmark ?? '', g.address.landmark) : !a.landmark) ||
+            !g.address.line1.every((x: string) => has(a.line1, x))
           : false
       )
         return fail(`address ${JSON.stringify(a)}`);
+      const stray = (g.address?.not ?? []).filter((x: string) =>
+        new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${x.replace(/[^\p{L}\p{M}\p{N}\s]/gu, '.')}(?![\\p{L}\\p{M}\\p{N}])`, 'iu').test(
+          `${a.line1}, ${a.landmark ?? ''}`,
+        ),
+      );
+      if (stray.length) return fail(`"${stray.join('", "')}" does not belong in the address ${JSON.stringify(a)}`);
       if (
         ev('ADDRESS_UPDATED') !== Number(Boolean(g.address)) ||
         ev('PAYMENT_LINK_SENT') !== Number(Boolean(g.prepaid)) ||
